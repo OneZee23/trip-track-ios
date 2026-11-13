@@ -276,16 +276,16 @@ enum AtlasTimelapseExporter {
         let side: CGFloat = 16
         let dateLine = date.map {
             NSAttributedString(string: $0, attributes: [
-                .font: font("Inter-Medium", size: 11, weight: .medium),
+                .font: UIFont.inter(11, weight: .medium),
                 .foregroundColor: secondary,
             ])
         }
         let value = NSMutableAttributedString(string: distance, attributes: [
-            .font: font("Inter-ExtraBold", size: 19, weight: .heavy),
+            .font: UIFont.inter(19, weight: .heavy, monospacedDigits: true),
             .foregroundColor: ink,
         ])
         value.append(NSAttributedString(string: "  " + totalWord, attributes: [
-            .font: font("Inter-Bold", size: 10, weight: .bold),
+            .font: UIFont.inter(10, weight: .bold),
             .foregroundColor: secondary,
             .kern: 0.4,
         ]))
@@ -303,7 +303,7 @@ enum AtlasTimelapseExporter {
         value.draw(at: CGPoint(x: plate.minX + 14, y: y))
 
         let mark = NSAttributedString(string: "TripTrack", attributes: [
-            .font: font("Inter-SemiBold", size: 13, weight: .semibold),
+            .font: UIFont.inter(13, weight: .semibold),
             .foregroundColor: accent,
             .kern: 0.2,
         ])
@@ -329,7 +329,7 @@ enum AtlasTimelapseExporter {
             y = box.maxY + 18
         }
         let name = NSAttributedString(string: "TripTrack", attributes: [
-            .font: font("Inter-ExtraBold", size: 28, weight: .heavy),
+            .font: UIFont.inter(28, weight: .heavy),
             .foregroundColor: ink,
         ])
         let nameSize = name.size()
@@ -338,7 +338,7 @@ enum AtlasTimelapseExporter {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         let text = NSAttributedString(string: line, attributes: [
-            .font: font("Inter-SemiBold", size: 15, weight: .semibold),
+            .font: UIFont.inter(15, weight: .semibold),
             .foregroundColor: accent,
             .paragraphStyle: paragraph,
         ])
@@ -362,11 +362,6 @@ enum AtlasTimelapseExporter {
               let files = primary["CFBundleIconFiles"] as? [String],
               let name = files.last else { return nil }
         return UIImage(named: name)
-    }
-
-    /// Inter с откатом на системный: шрифт регистрируется в рантайме, а в тесте его нет.
-    private static func font(_ name: String, size: CGFloat, weight: UIFont.Weight) -> UIFont {
-        UIFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: weight)
     }
 
     // Цвета «Атласа» в светлой теме: ролик смотрят вне приложения, подстраиваться ему
