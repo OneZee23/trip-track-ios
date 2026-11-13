@@ -1384,7 +1384,8 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
             guard !didSetInitialCamera, !exploration.isEmpty else { return }
             let covered = framesWholeRoutes
                 ? GeoBounds(coveringRoutes: exploration.trips.map(\.route))
-                : GeoBounds(covering: exploration.trips.map(\.coordinate))
+                : AtlasFirstFrame.bounds(middles: exploration.trips.map(\.coordinate),
+                                         routes: exploration.trips.map(\.route))
             guard let bounds = covered else { return }
 
             guard map.frame.width > 0 else {
