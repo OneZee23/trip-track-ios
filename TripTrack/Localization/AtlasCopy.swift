@@ -3,6 +3,30 @@ import Foundation
 /// Copy for the 0.8.1 Atlas. Distances and counted nouns remain with Measure
 /// and the shared CLDR helpers; these labels contain no measurement units.
 extension AppStrings {
+    static func atlasTimelapse(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "atlasTimelapse",
+           ru: "Проиграть, как открывался атлас",
+           en: "Play how the atlas opened")
+    }
+
+    static func timelapseRevealTrip(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseRevealTrip", ru: "Проявить на карте", en: "Reveal on map")
+    }
+
+    static func timelapseWholeAtlas(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseWholeAtlas", ru: "Весь атлас", en: "Whole atlas")
+    }
+
+    static func timelapseReplay(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseReplay", ru: "Ещё раз", en: "Replay")
+    }
+
+    /// Подпись полосы перемотки для VoiceOver: на экране её нет, полоса говорит
+    /// сама за себя.
+    static func timelapseScrub(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseScrub", ru: "Сколько проявлено", en: "How much is revealed")
+    }
+
     static func atlasExplored(_ lang: LanguageManager.Language) -> String {
         tr(lang, "atlasExplored", ru: "Исследовано", en: "Explored")
     }

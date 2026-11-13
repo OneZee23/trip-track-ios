@@ -224,3 +224,180 @@ fragment half4 fog_composite_fragment(FullscreenVertex in [[stage_in]],
     }
     return half4(half3(c.colour.xyz) * a, a);
 }
+
+struct FogTimedSegment {
+    float2 p0;
+    float2 p1;
+    float t0;
+    float t1;
+};
+
+struct FogTimeline {
+    float cutoff;
+    float glowWindow;
+    float glowGain;
+    float glowFloor;   // 0 — фитиль гаснет к хвосту, 1 — окно светится ровно (вспышка)
+};
+
+struct FogTimedUniforms {
+    FogUniforms base;
+    FogTimeline timeline;
+};
+
+struct FogGlowUniforms {
+    FogUniforms base;
+    FogTimeline timeline;
+    float4 colour;
+};
+
+struct GlowVertex {
+    float4 position [[position]];
+    float2 s0;
+    float2 s1;
+    float2 screen;
+    float t1;
+};
+
+vertex CoverageVertex fog_coverage_vertex_timed(uint vid [[vertex_id]],
+                                               uint iid [[instance_id]],
+                                               const device FogTimedSegment *segments [[buffer(0)]],
+                                               constant FogTimedUniforms &u [[buffer(1)]])
+{
+    FogTimedSegment seg = segments[iid];
+    CoverageVertex out;
+    if (seg.t0 >= u.timeline.cutoff) {
+        out.position = float4(0.0, 0.0, 0.0, 1.0);
+        out.s0 = seg.p0;
+        out.s1 = seg.p0;
+        out.screen = float2(0.0);
+        return out;
+    }
+
+    float2 p1 = seg.p1;
+    if (seg.t1 > u.timeline.cutoff && seg.t1 > seg.t0) {
+        float fraction = clamp((u.timeline.cutoff - seg.t0) / (seg.t1 - seg.t0), 0.0, 1.0);
+        p1 = mix(seg.p0, seg.p1, fraction);
+    }
+
+    FogUniforms base = u.base;
+    float2x2 m = float2x2(float2(base.m.x, base.m.y), float2(base.m.z, base.m.w));
+    float2 s0 = base.translation + m * seg.p0;
+    float2 s1 = base.translation + m * p1;
+    float2 delta = s1 - s0;
+    float len = length(delta);
+    float2 dir = len > 1e-5 ? delta / len : float2(1.0, 0.0);
+    float2 normal = float2(-dir.y, dir.x);
+    float extend = base.halfWidth + base.feather;
+    float2 point = (vid < 2) ? (s0 - dir * extend) : (s1 + dir * extend);
+    float side = (vid & 1) == 0 ? -1.0 : 1.0;
+    float2 screen = point + normal * side * extend;
+
+    out.position = float4(screen.x / base.viewport.x * 2.0 - 1.0,
+                          1.0 - screen.y / base.viewport.y * 2.0, 0.0, 1.0);
+    out.s0 = s0;
+    out.s1 = s1;
+    out.screen = screen;
+    return out;
+}
+
+vertex GlowVertex fog_glow_vertex(uint vid [[vertex_id]],
+                                 uint iid [[instance_id]],
+                                 const device FogTimedSegment *segments [[buffer(0)]],
+                                 constant FogGlowUniforms &u [[buffer(1)]])
+{
+    FogTimedSegment seg = segments[iid];
+    GlowVertex out;
+    float lower = u.timeline.cutoff - u.timeline.glowWindow;
+    // Светится всё, что открылось за последние `glowWindow`, включая отрезок,
+    // который открывается прямо сейчас: голова фитиля обязана гореть, а не
+    // отставать от тумана на один отрезок.
+    if (u.timeline.glowGain <= 0.0 || seg.t1 < lower || seg.t0 >= u.timeline.cutoff) {
+        out.position = float4(0.0, 0.0, 0.0, 1.0);
+        out.s0 = seg.p0;
+        out.s1 = seg.p1;
+        out.screen = float2(0.0);
+        out.t1 = seg.t1;
+        return out;
+    }
+
+    float2 p1 = seg.p1;
+    float headT = seg.t1;
+    if (seg.t1 > u.timeline.cutoff && seg.t1 > seg.t0) {
+        float fraction = clamp((u.timeline.cutoff - seg.t0) / (seg.t1 - seg.t0), 0.0, 1.0);
+        p1 = mix(seg.p0, seg.p1, fraction);
+        headT = u.timeline.cutoff;
+    }
+
+    FogUniforms base = u.base;
+    float2x2 m = float2x2(float2(base.m.x, base.m.y), float2(base.m.z, base.m.w));
+    float2 s0 = base.translation + m * seg.p0;
+    float2 s1 = base.translation + m * p1;
+    float2 delta = s1 - s0;
+    float len = length(delta);
+    float2 dir = len > 1e-5 ? delta / len : float2(1.0, 0.0);
+    float2 normal = float2(-dir.y, dir.x);
+    float extend = base.halfWidth * 1.3 + base.feather;
+    float2 point = (vid < 2) ? (s0 - dir * extend) : (s1 + dir * extend);
+    float side = (vid & 1) == 0 ? -1.0 : 1.0;
+    float2 screen = point + normal * side * extend;
+
+    out.position = float4(screen.x / base.viewport.x * 2.0 - 1.0,
+                          1.0 - screen.y / base.viewport.y * 2.0, 0.0, 1.0);
+    out.s0 = s0;
+    out.s1 = s1;
+    out.screen = screen;
+    out.t1 = headT;
+    return out;
+}
+
+fragment half4 fog_glow_fragment(GlowVertex in [[stage_in]],
+                                 constant FogGlowUniforms &u [[buffer(0)]])
+{
+    float2 pa = in.screen - in.s0;
+    float2 ba = in.s1 - in.s0;
+    float bb = dot(ba, ba);
+    float h = bb > 1e-6 ? clamp(dot(pa, ba) / bb, 0.0, 1.0) : 0.0;
+    float distanceFromLine = length(pa - ba * h);
+    float glowHalfWidth = u.base.halfWidth * 1.3;
+    float feather = max(u.base.feather, 1e-3);
+    float coverage = 1.0 - smoothstep(glowHalfWidth - feather, glowHalfWidth, distanceFromLine);
+    float age = max(0.0, u.timeline.cutoff - in.t1);
+    float ageFade = max(1.0 - smoothstep(0.0, max(u.timeline.glowWindow, 1e-3), age),
+                        u.timeline.glowFloor);
+    float alpha = coverage * ageFade * u.timeline.glowGain;
+    return half4(half3(u.colour.xyz) * half(alpha), half(alpha));
+}
+
+// Свечение головы в СВОЁ покрытие, тем же объединением `max`, что у тумана: стыки
+// соседних отрезков не складываются в пятна. Сила и цвет ложатся одним слоем ниже,
+// в `fog_glow_composite_fragment`.
+fragment half fog_glow_coverage_fragment(GlowVertex in [[stage_in]],
+                                         constant FogGlowUniforms &u [[buffer(0)]])
+{
+    float2 pa = in.screen - in.s0;
+    float2 ba = in.s1 - in.s0;
+    float bb = dot(ba, ba);
+    float h = bb > 1e-6 ? clamp(dot(pa, ba) / bb, 0.0, 1.0) : 0.0;
+    float distanceFromLine = length(pa - ba * h);
+    float glowHalfWidth = u.base.halfWidth * 1.3;
+    float feather = max(u.base.halfWidth * 0.9, 1e-3);
+    float coverage = 1.0 - smoothstep(glowHalfWidth - feather, glowHalfWidth, distanceFromLine);
+    float age = max(0.0, u.timeline.cutoff - in.t1);
+    float ageFade = max(1.0 - smoothstep(0.0, max(u.timeline.glowWindow, 1e-3), age),
+                        u.timeline.glowFloor);
+    return half(coverage * ageFade);
+}
+
+struct FogGlowComposite {
+    float4 colour;
+    float4 params;   // x — сила свечения
+};
+
+fragment half4 fog_glow_composite_fragment(FullscreenVertex in [[stage_in]],
+                                           texture2d<half> glow [[texture(0)]],
+                                           constant FogGlowComposite &c [[buffer(0)]])
+{
+    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
+    half g = glow.sample(linearSampler, in.uv).r * half(c.params.x);
+    return half4(half3(c.colour.xyz) * g, g);
+}

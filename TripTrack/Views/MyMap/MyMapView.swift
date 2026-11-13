@@ -31,6 +31,7 @@ struct MyMapView: View {
     /// постер: остальное он показывает самой картой.
     @State private var toast: ToastItem?
     @State private var showAppearance = false
+    @State private var showTimelapse = false
     @State private var showHome = false
     /// Диалог «Геопозиция недоступна» (состояние 13) и ответ «Позже».
     @State private var showLocationDenied = false
@@ -129,6 +130,7 @@ struct MyMapView: View {
                 bottomOverlayMaxWidth: MyMapSheet.summaryMaxWidth,
                 appearance: vm.appearance,
                 model: vm,
+                onVisibleMapRectChange: { vm.timelapseViewport = $0 },
                 onZoomLevelChange: { zoomLevel = $0 },
                 onSelectTrip: { vm.select(.trip($0)) },
                 onSelectRoad: { vm.selectRoad($0) },
@@ -355,6 +357,11 @@ struct MyMapView: View {
                 )
             }
         }
+        .fullScreenCover(isPresented: $showTimelapse) {
+            AtlasTimelapseView(
+                mapViewModel: vm, tripManager: mapVM.tripManager,
+                cameraRect: vm.timelapseViewport, appearance: vm.appearance)
+        }
     }
 
     // MARK: - Слот
@@ -553,10 +560,13 @@ struct MyMapView: View {
                     // В пустом атласе выбирать нечего: остаётся одно «Моё
                     // местоположение», и капсула становится кругом сама.
                     showsLayers: !vm.isEmpty,
+                    showsTimelapse: !vm.isEmpty,
                     locationDenied: mapVM.locationDenied,
                     layersLabel: AppStrings.atlasMapStyle(lang.language),
                     locationLabel: AppStrings.atlasMyLocation(lang.language),
+                    timelapseLabel: AppStrings.atlasTimelapse(lang.language),
                     onLayers: { showAppearance = true },
+                    onTimelapse: { showTimelapse = true },
                     onLocate: {
                         // Спрашивается РАЗРЕШЕНИЕ, а не живой фикс: наш
                         // `LocationManager` на «Атласе» не запущен вовсе, и

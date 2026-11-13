@@ -106,6 +106,43 @@ enum FogOffscreen {
         return image(from: target)
     }
 
+    static func renderTimed(mesh: FogTimedMesh, timeline: FogTimeline,
+                            rect: MKMapRect, sizePoints: CGSize, scale: CGFloat,
+                            palette: FogVeilPainter.Palette,
+                            carve: FogCarveWindow? = nil,
+                            cells: Bool = false,
+                            reduceMotion: Bool = false) -> CGImage? {
+        guard let params = params(rect: rect, sizePoints: sizePoints, scale: scale,
+                                  palette: palette, carve: carve, cells: cells),
+              let device = MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue(),
+              let encoder = FogPipelineCache.encoder(device: device) else { return nil }
+        let width = max(1, Int(params.drawableSize.width.rounded()))
+        let height = max(1, Int(params.drawableSize.height.rounded()))
+        guard let coverage = FogFrameEncoder.makeCoverageTexture(
+            device: device, width: width, height: height) else { return nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: FogFrameEncoder.targetFormat, width: width, height: height,
+            mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        guard let target = device.makeTexture(descriptor: descriptor),
+              let buffer = queue.makeCommandBuffer() else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        let frameTimeline = reduceMotion
+            ? FogTimeline(cutoff: timeline.cutoff, glowWindow: timeline.glowWindow, glowGain: 0)
+            : timeline
+        encoder.encodeTimed(mesh: mesh, timeline: frameTimeline, params: params,
+                            coverage: coverage, target: pass, into: buffer)
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        return image(from: target)
+    }
+
     /// `bgra8Unorm` в памяти лежит как B, G, R, A — то есть для CoreGraphics
     /// это «альфа первой, порядок байт обратный».
     private static func image(from texture: MTLTexture) -> CGImage? {

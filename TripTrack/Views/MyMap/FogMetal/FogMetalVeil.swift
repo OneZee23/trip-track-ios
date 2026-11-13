@@ -68,6 +68,8 @@ final class FogMetalVeil: MTKView {
     private let encoder: FogFrameEncoder
 
     private var mesh = FogMesh.empty
+    private var timedMesh: FogTimedMesh?
+    private var timeline = FogTimeline(cutoff: 0)
     /// Кадр надо нарисовать, даже если камера та же: сменились данные,
     /// разметка, тема или прорезь у машины.
     ///
@@ -356,6 +358,26 @@ final class FogMetalVeil: MTKView {
         }
     }
 
+    func setTimelapse(mesh: FogTimedMesh?) {
+        timedMesh = mesh
+        frameDirty = true
+        restFrameDrawn = false
+        redrawIfNeeded()
+    }
+
+    /// Порог таймлапса и свечение головы. Окно свечения и его сила приходят от
+    /// модели: окно меряется долей проигрываемого отрезка (у одной поездки он
+    /// узкий), а сила гаснет к концу, чтобы законченная карта стояла без фитиля.
+    /// `glowFloor` 1 — вспышка всего окна разом, когда линия дошла до конца.
+    func setTimelapseCutoff(_ cutoff: Float, glowWindow: Float, glowGain: Float,
+                            glowFloor: Float = 0) {
+        timeline = FogTimeline(cutoff: cutoff, glowWindow: glowWindow, glowGain: glowGain,
+                               glowFloor: glowFloor)
+        frameDirty = true
+        restFrameDrawn = false
+        redrawIfNeeded()
+    }
+
     // MARK: Прорезь у машины на живой записи
 
     /// Где и насколько раскрыт туман вокруг машины прямо сейчас — в ЗЕМНЫХ
@@ -633,8 +655,13 @@ final class FogMetalVeil: MTKView {
         // выходит пустым, но `present` всё равно нужен: иначе drawable
         // остался бы у нас на руках.
         if let coverage = coverageTexture(device: device) {
-            encoder.encode(mesh: mesh, params: params, coverage: coverage,
-                           target: pass, into: buffer)
+            if let timedMesh {
+                encoder.encodeTimed(mesh: timedMesh, timeline: timeline, params: params,
+                                    coverage: coverage, target: pass, into: buffer)
+            } else {
+                encoder.encode(mesh: mesh, params: params, coverage: coverage,
+                               target: pass, into: buffer)
+            }
         }
 
         // Цена КОДИРОВАНИЯ снимается здесь, до отправки: ниже идёт ожидание

@@ -482,6 +482,7 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
     /// чужой карты из двух поездок через всю Францию они давали центр
     /// страны, и маршруты уходили за край экрана.
     var framesWholeRoutes = false
+    var onVisibleMapRectChange: (MKMapRect) -> Void = { _ in }
 
     var onZoomLevelChange: (MapZoomLevel) -> Void
     var onSelectTrip: (UUID) -> Void
@@ -601,6 +602,7 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
         coordinator.onSelectPlace = onSelectPlace
         coordinator.onSelectHome = onSelectHome
         coordinator.onTapMap = onTapMap
+        coordinator.onVisibleMapRectChange = onVisibleMapRectChange
 
         // Значения, которых нет у вью-модели (они живут в `@State` экрана).
         // Пересборка по подписке ниже берёт их отсюда.
@@ -629,6 +631,7 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
             // Clearing during the SwiftUI update pass is not allowed.
             DispatchQueue.main.async { cameraCommand = nil }
         }
+        coordinator.reportVisibleMapRect(map)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -650,6 +653,8 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
         private var installedPlaceSelection: UUID?
         private var installedHome: CLLocationCoordinate2D?
         var onTapMap: ((CLLocationCoordinate2D) -> Void)?
+        var onVisibleMapRectChange: ((MKMapRect) -> Void)?
+        private var lastReportedMapRect: MKMapRect?
         private var appearance = AtlasMapAppearance()
 
         func syncAppearance(_ appearance: AtlasMapAppearance, on map: MKMapView) {
@@ -1589,6 +1594,7 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            reportVisibleMapRect(mapView)
             if let host, host.screenVeilAttached {
                 // Камера встала — один ЧЁТКИЙ кадр под новый масштаб.
                 host.screenVeil.extendTracking(tail: 0.6)
@@ -1605,6 +1611,20 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
             level = newLevel
             applyLevel(mapView, animated: true)
             onZoomLevelChange?(newLevel)
+        }
+
+        func reportVisibleMapRect(_ map: MKMapView) {
+            let rect = map.visibleMapRect
+            guard rect.width > 0, rect.height > 0 else { return }
+            if let lastReportedMapRect,
+               lastReportedMapRect.origin.x == rect.origin.x,
+               lastReportedMapRect.origin.y == rect.origin.y,
+               lastReportedMapRect.size.width == rect.size.width,
+               lastReportedMapRect.size.height == rect.size.height { return }
+            lastReportedMapRect = rect
+            DispatchQueue.main.async { [weak self] in
+                self?.onVisibleMapRectChange?(rect)
+            }
         }
 
         // MARK: Tap

@@ -1215,7 +1215,7 @@ final class TripReplayEngine: NSObject, ObservableObject {
     /// The ladder the rate button walks. Starts at truth and climbs from there;
     /// the old 1/2/4 ladder started at "watchable" and never offered truth at
     /// all, which made every drive look like a getaway.
-    static let rateLadder: [Double] = [1, 1.5, 2, 3, 5]
+    static let rateLadder: [Double] = [1, 1.5, 2, 3, 5, 20, 100]
 
     private var coords: [CLLocationCoordinate2D] = []
     private var timestamps: [Date] = []

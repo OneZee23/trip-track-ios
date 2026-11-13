@@ -2,6 +2,7 @@ import MapKit
 import Metal
 import UIKit
 import simd
+import SwiftUI
 
 /// Всё, что нужно знать, чтобы нарисовать ОДИН кадр тумана, — и ничего сверх
 /// того.
@@ -112,12 +113,43 @@ final class FogFrameEncoder {
         var grid: Grid
     }
 
+    /// Совпадать с `FogTimedUniforms` в шейдере байт в байт. В Metal вложенная
+    /// `FogUniforms` занимает 48 байт (её размер добит до выравнивания `float4`),
+    /// а Swift кладёт следующее поле сразу за 40 байтами её полей. Без `pad`
+    /// шейдер читал бы порог времени на восемь байт дальше, чем его записали.
+    private struct TimedUniforms {
+        var base: Uniforms
+        var pad = SIMD2<Float>.zero
+        var timeline: FogTimeline
+    }
+
+    /// Совпадать с `FogGlowUniforms` в шейдере байт в байт, по той же причине с `pad`.
+    private struct GlowUniforms {
+        var base: Uniforms
+        var pad = SIMD2<Float>.zero
+        var timeline: FogTimeline
+        var colour: SIMD4<Float>
+    }
+
     private let coveragePipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
+    private var timedCoveragePipeline: MTLRenderPipelineState?
+    private var glowCoveragePipeline: MTLRenderPipelineState?
+    private var glowCompositePipeline: MTLRenderPipelineState?
+    private let device: MTLDevice
+    /// Покрытие свечения головы таймлапса: заводится лениво под размер кадра.
+    private var glowTexture: MTLTexture?
+
+    /// Совпадать с `FogGlowComposite` в шейдере байт в байт.
+    private struct GlowComposite {
+        var colour: SIMD4<Float>
+        var params: SIMD4<Float>
+    }
 
     /// `nil` — шейдеры не собрались: зовущий остаётся на растровой вуали.
     init?(device: MTLDevice) {
         guard let library = device.makeDefaultLibrary() else { return nil }
+        self.device = device
 
         let coverage = MTLRenderPipelineDescriptor()
         coverage.vertexFunction = library.makeFunction(name: "fog_coverage_vertex")
@@ -143,6 +175,45 @@ final class FogFrameEncoder {
         else { return nil }
         coveragePipeline = first
         compositePipeline = second
+
+        let timedCoverage = MTLRenderPipelineDescriptor()
+        timedCoverage.vertexFunction = library.makeFunction(name: "fog_coverage_vertex_timed")
+        timedCoverage.fragmentFunction = library.makeFunction(name: "fog_coverage_fragment")
+        timedCoverage.colorAttachments[0].pixelFormat = Self.coverageFormat
+        timedCoverage.colorAttachments[0].isBlendingEnabled = true
+        timedCoverage.colorAttachments[0].rgbBlendOperation = .max
+        timedCoverage.colorAttachments[0].alphaBlendOperation = .max
+        timedCoverage.colorAttachments[0].sourceRGBBlendFactor = .one
+        timedCoverage.colorAttachments[0].destinationRGBBlendFactor = .one
+        timedCoverage.colorAttachments[0].sourceAlphaBlendFactor = .one
+        timedCoverage.colorAttachments[0].destinationAlphaBlendFactor = .one
+        timedCoveragePipeline = try? device.makeRenderPipelineState(descriptor: timedCoverage)
+
+        let glowCoverage = MTLRenderPipelineDescriptor()
+        glowCoverage.vertexFunction = library.makeFunction(name: "fog_glow_vertex")
+        glowCoverage.fragmentFunction = library.makeFunction(name: "fog_glow_coverage_fragment")
+        glowCoverage.colorAttachments[0].pixelFormat = Self.coverageFormat
+        glowCoverage.colorAttachments[0].isBlendingEnabled = true
+        glowCoverage.colorAttachments[0].rgbBlendOperation = .max
+        glowCoverage.colorAttachments[0].alphaBlendOperation = .max
+        glowCoverage.colorAttachments[0].sourceRGBBlendFactor = .one
+        glowCoverage.colorAttachments[0].destinationRGBBlendFactor = .one
+        glowCoverage.colorAttachments[0].sourceAlphaBlendFactor = .one
+        glowCoverage.colorAttachments[0].destinationAlphaBlendFactor = .one
+        glowCoveragePipeline = try? device.makeRenderPipelineState(descriptor: glowCoverage)
+
+        let glowComposite = MTLRenderPipelineDescriptor()
+        glowComposite.vertexFunction = library.makeFunction(name: "fog_composite_vertex")
+        glowComposite.fragmentFunction = library.makeFunction(name: "fog_glow_composite_fragment")
+        glowComposite.colorAttachments[0].pixelFormat = Self.targetFormat
+        glowComposite.colorAttachments[0].isBlendingEnabled = true
+        glowComposite.colorAttachments[0].rgbBlendOperation = .add
+        glowComposite.colorAttachments[0].alphaBlendOperation = .add
+        glowComposite.colorAttachments[0].sourceRGBBlendFactor = .one
+        glowComposite.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        glowComposite.colorAttachments[0].sourceAlphaBlendFactor = .one
+        glowComposite.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        glowCompositePipeline = try? device.makeRenderPipelineState(descriptor: glowComposite)
     }
 
     /// Однобайтовое покрытие и четырёхбайтовая цель. Форматы перечислены
@@ -168,6 +239,132 @@ final class FogFrameEncoder {
                 target: MTLRenderPassDescriptor, into buffer: MTLCommandBuffer) {
         encodeCoverage(mesh: mesh, params: params, coverage: coverage, into: buffer)
         encodeComposite(params: params, coverage: coverage, target: target, into: buffer)
+    }
+
+    func encodeTimed(mesh: FogTimedMesh, timeline: FogTimeline, params: FogFrameParams,
+                     coverage: MTLTexture, target: MTLRenderPassDescriptor,
+                     into buffer: MTLCommandBuffer) {
+        encodeTimedCoverage(mesh: mesh, timeline: timeline, params: params,
+                            coverage: coverage, into: buffer)
+        encodeComposite(params: params, coverage: coverage, target: target, into: buffer)
+        guard timeline.glowGain > 0, timeline.glowWindow > 0,
+              let glowCoveragePipeline, let glowCompositePipeline,
+              let glow = glowTexture(width: coverage.width, height: coverage.height) else { return }
+        let glowPass = MTLRenderPassDescriptor()
+        glowPass.colorAttachments[0].texture = glow
+        glowPass.colorAttachments[0].loadAction = .clear
+        glowPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        glowPass.colorAttachments[0].storeAction = .store
+        encodeGlow(mesh: mesh, timeline: timeline, params: params,
+                   target: glowPass, pipeline: glowCoveragePipeline, into: buffer)
+
+        let over = MTLRenderPassDescriptor()
+        over.colorAttachments[0].texture = target.colorAttachments[0].texture
+        over.colorAttachments[0].loadAction = .load
+        over.colorAttachments[0].storeAction = .store
+        guard over.colorAttachments[0].texture != nil,
+              let encoder = buffer.makeRenderCommandEncoder(descriptor: over) else { return }
+        encoder.setRenderPipelineState(glowCompositePipeline)
+        encoder.setFragmentTexture(glow, index: 0)
+        var composite = GlowComposite(colour: Self.accentColour(),
+                                      params: SIMD4<Float>(timeline.glowGain, 0, 0, 0))
+        encoder.setFragmentBytes(&composite, length: MemoryLayout<GlowComposite>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    private func glowTexture(width: Int, height: Int) -> MTLTexture? {
+        if let texture = glowTexture, texture.width == width, texture.height == height { return texture }
+        glowTexture = Self.makeCoverageTexture(device: device, width: width, height: height)
+        return glowTexture
+    }
+
+    /// Терракота действия — цвет фитиля, который съедает туман.
+    private static func accentColour() -> SIMD4<Float> {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        _ = UIColor(AppTheme.accent).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return SIMD4<Float>(Float(red), Float(green), Float(blue), 1)
+    }
+
+    private func encodeTimedCoverage(mesh: FogTimedMesh, timeline: FogTimeline,
+                                     params: FogFrameParams, coverage: MTLTexture,
+                                     into buffer: MTLCommandBuffer) {
+        guard let timedCoveragePipeline else { return }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = coverage
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard params.viewportPoints.width > 0, params.visible.width > 0,
+              let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(timedCoveragePipeline)
+
+        let frame = params.frame
+        let rect = params.visible
+        let viewport = SIMD2<Float>(Float(params.viewportPoints.width),
+                                    Float(params.viewportPoints.height))
+        let m = SIMD4<Float>(Float(frame.a), Float(frame.b), Float(frame.c), Float(frame.d))
+        let mapPointsPerPoint = rect.width / Double(params.viewportPoints.width)
+        let pad = (params.halfWidthPoints + params.featherPoints) * mapPointsPerPoint
+        let needed = rect.insetBy(dx: -pad, dy: -pad)
+
+        for chunk in mesh.chunks where chunk.rect.intersects(needed) {
+            let dx = chunk.origin.x - rect.minX
+            let dy = chunk.origin.y - rect.minY
+            var base = Uniforms(
+                m: m,
+                translation: SIMD2<Float>(
+                    Float(Double(frame.origin.x) + Double(frame.a) * dx + Double(frame.c) * dy),
+                    Float(Double(frame.origin.y) + Double(frame.b) * dx + Double(frame.d) * dy)),
+                viewport: viewport,
+                halfWidth: Float(params.halfWidthPoints),
+                feather: Float(params.featherPoints))
+            var uniforms = TimedUniforms(base: base, timeline: timeline)
+            assert(MemoryLayout<TimedUniforms>.offset(of: \TimedUniforms.timeline) == 48)
+            encoder.setVertexBuffer(chunk.buffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<TimedUniforms>.stride, index: 1)
+            encoder.setFragmentBytes(&base, length: MemoryLayout<Uniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                                   instanceCount: chunk.count)
+        }
+        encoder.endEncoding()
+    }
+
+    private func encodeGlow(mesh: FogTimedMesh, timeline: FogTimeline,
+                            params: FogFrameParams, target: MTLRenderPassDescriptor,
+                            pipeline: MTLRenderPipelineState, into buffer: MTLCommandBuffer) {
+        guard params.viewportPoints.width > 0, params.visible.width > 0,
+              let encoder = buffer.makeRenderCommandEncoder(descriptor: target) else { return }
+        encoder.setRenderPipelineState(pipeline)
+        let frame = params.frame
+        let rect = params.visible
+        let viewport = SIMD2<Float>(Float(params.viewportPoints.width),
+                                    Float(params.viewportPoints.height))
+        let m = SIMD4<Float>(Float(frame.a), Float(frame.b), Float(frame.c), Float(frame.d))
+        let mapPointsPerPoint = rect.width / Double(params.viewportPoints.width)
+        let pad = (params.halfWidthPoints * 1.3 + params.featherPoints) * mapPointsPerPoint
+        let needed = rect.insetBy(dx: -pad, dy: -pad)
+        let colour = Self.accentColour()
+
+        for chunk in mesh.chunks where chunk.rect.intersects(needed) {
+            let dx = chunk.origin.x - rect.minX
+            let dy = chunk.origin.y - rect.minY
+            var base = Uniforms(
+                m: m,
+                translation: SIMD2<Float>(
+                    Float(Double(frame.origin.x) + Double(frame.a) * dx + Double(frame.c) * dy),
+                    Float(Double(frame.origin.y) + Double(frame.b) * dx + Double(frame.d) * dy)),
+                viewport: viewport,
+                halfWidth: Float(params.halfWidthPoints),
+                feather: Float(params.featherPoints))
+            var uniforms = GlowUniforms(base: base, timeline: timeline, colour: colour)
+            encoder.setVertexBuffer(chunk.buffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlowUniforms>.stride, index: 1)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlowUniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                                   instanceCount: chunk.count)
+        }
+        encoder.endEncoding()
     }
 
     private func encodeCoverage(mesh: FogMesh, params: FogFrameParams,
