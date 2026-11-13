@@ -27,6 +27,29 @@ extension AppStrings {
         tr(lang, "timelapseScrub", ru: "Сколько проявлено", en: "How much is revealed")
     }
 
+    static func timelapseSaveVideo(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseSaveVideo", ru: "Сохранить видео", en: "Save video")
+    }
+
+    static func timelapseExporting(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseExporting", ru: "Собираю видео", en: "Making the video")
+    }
+
+    /// Ролик без карты не собирается: туман поверх пустой сетки показал бы белые
+    /// дороги в никуда.
+    static func timelapseExportNoMap(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseExportNoMap",
+           ru: "Карта не загрузилась, видео не собрать. Проверьте интернет",
+           en: "The map didn't load, so the video can't be made. Check your connection")
+    }
+
+    /// Последняя секунда ролика, под иконкой и именем приложения.
+    static func timelapseEndCard(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseEndCard",
+           ru: "Туман открывается там, где ты ездишь",
+           en: "The fog lifts where you drive")
+    }
+
     static func atlasExplored(_ lang: LanguageManager.Language) -> String {
         tr(lang, "atlasExplored", ru: "Исследовано", en: "Explored")
     }

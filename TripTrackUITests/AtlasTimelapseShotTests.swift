@@ -28,6 +28,24 @@ final class AtlasTimelapseShotTests: XCTestCase {
         let close = app.buttons["atlas_timelapse_close"]
         XCTAssertTrue(close.waitForExistence(timeout: 6))
         snap("atlas_timelapse_chrome")
+
+        // «Сохранить видео»: полоса с отменой, потом либо лист «Поделиться», либо тост.
+        // На симуляторе плиток карты нет, и честный ответ — тост «Карта не загрузилась».
+        let export = app.buttons["atlas_timelapse_export"]
+        XCTAssertTrue(export.waitForExistence(timeout: 3))
+        export.tap()
+        let progress = app.descendants(matching: .any)["atlas_timelapse_export_progress"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        snap("atlas_timelapse_export_progress")
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: progress)
+        waitForExpectations(timeout: 30)
+        snap("atlas_timelapse_export_result")
+        if !close.isHittable {
+            // Лист «Поделиться» поверх экрана — закрываем его, а не экран.
+            app.swipeDown()
+        }
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
         close.tap()
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))

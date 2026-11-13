@@ -143,6 +143,70 @@ enum FogOffscreen {
         return image(from: target)
     }
 
+    /// Серия кадров проявления — ролик (`AtlasTimelapseExporter`). Устройство, очередь,
+    /// текстуры и КОДИРОВЩИК свои на всю серию. Свой кодировщик не ради скорости: общий
+    /// из `FogPipelineCache` рисует ещё и экран, а у проявления в кодировщике есть
+    /// изменяемое (текстура свечения, ленивые конвейеры), и трогать его из фонового
+    /// потока, пока экран рисует на главном, нельзя. Сама сессия — с одного потока за раз.
+    final class TimedSession {
+        let width: Int
+        let height: Int
+        private let sizePoints: CGSize
+        private let scale: CGFloat
+        private let queue: MTLCommandQueue
+        private let encoder: FogFrameEncoder
+        private let coverage: MTLTexture
+        private let target: MTLTexture
+
+        init?(sizePoints: CGSize, scale: CGFloat) {
+            let width = max(1, Int((sizePoints.width * scale).rounded()))
+            let height = max(1, Int((sizePoints.height * scale).rounded()))
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: FogFrameEncoder.targetFormat, width: width, height: height,
+                mipmapped: false)
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .shared
+            guard let device = MTLCreateSystemDefaultDevice(),
+                  let queue = device.makeCommandQueue(),
+                  let encoder = FogFrameEncoder(device: device),
+                  let coverage = FogFrameEncoder.makeCoverageTexture(
+                    device: device, width: width, height: height),
+                  let target = device.makeTexture(descriptor: descriptor) else { return nil }
+            self.width = width
+            self.height = height
+            self.sizePoints = sizePoints
+            self.scale = scale
+            self.queue = queue
+            self.encoder = encoder
+            self.coverage = coverage
+            self.target = target
+        }
+
+        /// Кадр тумана прямо в память `bytes`: B, G, R, A с премультиплицированной
+        /// альфой, строки сверху вниз. Без картинки посередине — ролику туман нужен
+        /// байтами, чтобы смешать его с картой.
+        func render(mesh: FogTimedMesh, timeline: FogTimeline, rect: MKMapRect,
+                    palette: FogVeilPainter.Palette, cells: Bool,
+                    into bytes: UnsafeMutableRawPointer, bytesPerRow: Int) -> Bool {
+            guard let params = FogOffscreen.params(rect: rect, sizePoints: sizePoints, scale: scale,
+                                                   palette: palette, cells: cells),
+                  let buffer = queue.makeCommandBuffer() else { return false }
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = target
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[0].storeAction = .store
+            encoder.encodeTimed(mesh: mesh, timeline: timeline, params: params,
+                                coverage: coverage, target: pass, into: buffer)
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            guard buffer.status == .completed else { return false }
+            target.getBytes(bytes, bytesPerRow: bytesPerRow,
+                            from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            return true
+        }
+    }
+
     /// `bgra8Unorm` в памяти лежит как B, G, R, A — то есть для CoreGraphics
     /// это «альфа первой, порядок байт обратный».
     private static func image(from texture: MTLTexture) -> CGImage? {

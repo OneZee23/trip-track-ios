@@ -71,12 +71,12 @@ final class AtlasTimelapseModelTests: XCTestCase {
         XCTAssertTrue(model.isPlaying, "вспышка ещё впереди")
         XCTAssertEqual(model.glowGain, 0, accuracy: 1e-6)
 
-        model.advance(by: AtlasTimelapseModel.flashDuration * 0.25)
-        XCTAssertEqual(model.glowGain, AtlasTimelapseModel.flashPeak, accuracy: 1e-3)
+        model.advance(by: TimelapseClock.flashDuration * 0.25)
+        XCTAssertEqual(model.glowGain, TimelapseClock.flashPeak, accuracy: 1e-3)
         XCTAssertEqual(model.glowFloor, 1)
         XCTAssertGreaterThan(model.glowWindow, 0.99)
 
-        model.advance(by: AtlasTimelapseModel.flashDuration)
+        model.advance(by: TimelapseClock.flashDuration)
         XCTAssertEqual(model.flash, 0)
         XCTAssertEqual(model.glowGain, 0, accuracy: 1e-6)
         XCTAssertEqual(model.glowFloor, 0)
@@ -134,7 +134,7 @@ final class AtlasTimelapseModelTests: XCTestCase {
 
     func testInverseSmoothstepUndoesTheEasing() {
         for y in stride(from: 0.0, through: 1.0, by: 0.05) {
-            let x = AtlasTimelapseModel.inverseSmoothstep(y)
+            let x = TimelapseClock.inverseSmoothstep(y)
             XCTAssertEqual(x * x * (3 - 2 * x), y, accuracy: 1e-9)
         }
     }

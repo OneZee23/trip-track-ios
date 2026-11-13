@@ -10,6 +10,10 @@ struct AtlasTimelapseView: View {
     @State private var chromeVisible = true
     @State private var dateLabel = ""
     @State private var chromeTask: Task<Void, Never>?
+    /// Ролик собирается: доля готовых кадров. `nil` — не собирается.
+    @State private var exportProgress: Double?
+    @State private var exportTask: Task<Void, Never>?
+    @State private var toast: ToastItem?
 
     private let initialCameraRect: MKMapRect?
     private let appearance: AtlasMapAppearance
@@ -42,7 +46,11 @@ struct AtlasTimelapseView: View {
             // это то, что попадает в запись экрана. Пропадают только кнопки и перемотка.
             VStack(spacing: 12) {
                 Spacer()
-                if chromeVisible, model.isPrepared {
+                if let exportProgress {
+                    exportBar(exportProgress)
+                        .padding(.horizontal, 16)
+                        .transition(.opacity)
+                } else if chromeVisible, model.isPrepared {
                     scrubber
                         .padding(.horizontal, 16)
                         .transition(.opacity)
@@ -107,7 +115,8 @@ struct AtlasTimelapseView: View {
         .onChange(of: model.isPlaying) { _, playing in
             if playing { scheduleChromeFade() } else { revealChromeAfterFinish() }
         }
-        .onDisappear { model.pause(); chromeTask?.cancel() }
+        .onDisappear { model.pause(); chromeTask?.cancel(); exportTask?.cancel() }
+        .toast(item: $toast)
     }
 
     private var chrome: some View {
@@ -145,6 +154,9 @@ struct AtlasTimelapseView: View {
                         model.replay()
                         model.play()
                     }
+                    chromeButton("square.and.arrow.up", label: AppStrings.timelapseSaveVideo(lang.language),
+                                 id: "atlas_timelapse_export") { startExport() }
+                        .disabled(exportProgress != nil || !model.isPrepared)
                     chromeButton("xmark", label: AppStrings.close(lang.language),
                                  id: "atlas_timelapse_close") { dismiss() }
                 }
@@ -198,6 +210,96 @@ struct AtlasTimelapseView: View {
             }
         }
         .accessibilityIdentifier("atlas_timelapse_scrubber")
+    }
+
+    /// Ролик собирается: что происходит, сколько готово и как остановить. Стоит на месте
+    /// перемотки — пока файл пишется, водить линию незачем.
+    private func exportBar(_ value: Double) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(AppStrings.timelapseExporting(lang.language) + " · "
+                     + value.formatted(.percent.precision(.fractionLength(0)).locale(lang.language.locale)))
+                    .font(AppType.meta)
+                    .foregroundStyle(AtlasTheme.ink)
+                    .monospacedDigit()
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(AtlasTheme.secondary.opacity(0.28))
+                        Capsule().fill(AtlasTheme.accent)
+                            .frame(width: max(4, geo.size.width * CGFloat(value)))
+                    }
+                }
+                .frame(height: 4)
+            }
+            Button { exportTask?.cancel() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(AtlasTheme.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(AppStrings.cancel(lang.language))
+            .accessibilityIdentifier("atlas_timelapse_export_cancel")
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 6)
+        .frame(height: 56)
+        .atlasGlass(Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("atlas_timelapse_export_progress")
+    }
+
+    /// Ролик — тот же кадр, что на экране: та же камера, те же мгла и стиль. Сначала
+    /// снимок карты (он из сети), потом кадры вне главного потока, потом «Поделиться».
+    private func startExport() {
+        guard exportTask == nil, let mesh = model.mesh, !mesh.isEmpty,
+              let camera = FogTimelineFactory.camera(viewport: initialCameraRect,
+                                                     routes: model.routeRect) else { return }
+        model.pause()
+        revealChrome()
+        let clock = model.clock
+        let job = AtlasTimelapseExporter.Job(
+            mesh: mesh,
+            camera: AtlasTimelapseExporter.videoRect(around: camera),
+            palette: appearance.usesDarkFog ? .night : .mist,
+            cells: appearance.usesCells,
+            // Ролик смотрят на чужих телефонах, с их настройками: «Уменьшение движения»
+            // этого телефона в файл не уезжает.
+            clock: TimelapseClock(playbackStart: clock.playbackStart, playbackEnd: clock.playbackEnd,
+                                  duration: clock.duration, reduceMotion: false),
+            language: lang.language,
+            unit: distanceUnit)
+        let language = lang.language
+        let endCardLine = AppStrings.timelapseEndCard(language)
+        withAnimation(.easeOut(duration: 0.2)) { exportProgress = 0 }
+        exportTask = Task {
+            defer {
+                exportTask = nil
+                withAnimation(.easeOut(duration: 0.2)) { exportProgress = nil }
+            }
+            guard let background = await AtlasTimelapseExporter.snapshot(of: job.camera) else {
+                if !Task.isCancelled {
+                    toast = ToastItem(type: .error, message: AppStrings.timelapseExportNoMap(language))
+                }
+                return
+            }
+            do {
+                let url = try await AtlasTimelapseExporter.export(
+                    job, background: background, endCardLine: endCardLine
+                ) { value in
+                    Task { @MainActor in
+                        // Отменённый ролик не возвращает полосу запоздавшим кадром.
+                        if exportProgress != nil { exportProgress = value }
+                    }
+                }
+                withAnimation(.easeOut(duration: 0.2)) { exportProgress = nil }
+                await ShareLinkPresenter.present(fileURL: url)
+            } catch is CancellationError {
+            } catch {
+                toast = ToastItem(type: .error, message: AppStrings.exportFailed(language))
+            }
+        }
     }
 
     private func chromeButton(_ symbol: String, label: String, id: String,

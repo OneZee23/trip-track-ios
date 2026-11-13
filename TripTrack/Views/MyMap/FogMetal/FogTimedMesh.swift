@@ -17,6 +17,19 @@ struct FogTimedMesh {
     let totalKm: Double
 
     var isEmpty: Bool { chunks.isEmpty }
+
+    /// Подпись под картой при пороге `cutoff`: дата поездки, которая сейчас
+    /// открывается, и сколько километров уже открыто. Экран и ролик читают её отсюда.
+    func caption(at cutoff: Float) -> (date: Date?, openedKm: Double) {
+        let active = spans.last(where: { $0.t0 <= cutoff }) ?? spans.first
+        let km = spans.reduce(0) { total, span in
+            if cutoff >= span.t1 { return total + span.km }
+            guard cutoff > span.t0, span.t1 > span.t0 else { return total }
+            let fraction = Double(cutoff - span.t0) / Double(span.t1 - span.t0)
+            return total + span.km * min(max(fraction, 0), 1)
+        }
+        return (active?.date, km)
+    }
     var segmentCount: Int { chunks.reduce(0) { $0 + $1.count } }
 
     static let minimumSpanFraction: Double = 0.006

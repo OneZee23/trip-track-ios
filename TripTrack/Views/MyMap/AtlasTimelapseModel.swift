@@ -15,7 +15,7 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     @Published private(set) var showsWholeAtlas = false
     @Published private(set) var routeRect: MKMapRect?
     /// Вспышка законченного рисунка: 0 — её нет, иначе сила прямо сейчас. Живёт
-    /// `flashDuration` после того, как линия дошла до конца, и только на ходу.
+    /// `TimelapseClock.flashDuration` после того, как линия дошла до конца, и только на ходу.
     @Published private(set) var flash: Float = 0
     var hasFocusedTrip: Bool { focusedTripID != nil }
     private var reduceMotion = false
@@ -122,16 +122,12 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
 
     func advance(by delta: TimeInterval) {
         guard isPrepared, isPlaying else { return }
-        let flashes = !reduceMotion
-        let total = duration + (flashes ? Self.flashDuration : 0)
-        elapsed = min(total, elapsed + max(0, delta))
-        let progress = min(1, elapsed / duration)
-        let eased = reduceMotion ? progress : progress * progress * (3 - 2 * progress)
-        update(cutoff: playbackStart + Float(eased) * (playbackEnd - playbackStart))
-        if flashes, elapsed > duration {
-            flash = Self.flashEnvelope(Float((elapsed - duration) / Self.flashDuration))
-        }
-        if elapsed >= total { pause() }
+        let clock = clock
+        elapsed = min(clock.totalDuration, elapsed + max(0, delta))
+        update(cutoff: clock.cutoff(at: elapsed))
+        let nextFlash = clock.flash(at: elapsed)
+        if nextFlash != flash { flash = nextFlash }
+        if elapsed >= clock.totalDuration { pause() }
     }
 
     /// Перемотка пальцем. Проигрывание встаёт, линия встаёт ровно туда, куда
@@ -141,7 +137,7 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
         guard isPrepared else { return }
         if isPlaying { pause() }
         let drawn = min(1, max(0, fraction))
-        elapsed = (reduceMotion ? drawn : Self.inverseSmoothstep(drawn)) * duration
+        elapsed = (reduceMotion ? drawn : TimelapseClock.inverseSmoothstep(drawn)) * duration
         update(cutoff: playbackStart + Float(drawn) * (playbackEnd - playbackStart))
     }
 
@@ -155,46 +151,20 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
 
     private var duration: TimeInterval { focusedTripID == nil ? 12 : 8 }
 
-    /// Вспышка короче секунды: дольше она спорит с законченной картой, ради
-    /// которой всё и смотрели.
-    static let flashDuration: TimeInterval = 0.9
-    static let flashPeak: Float = 0.5
-
-    /// Быстрый подъём за четверть вспышки и медленный спад: рисунок вспыхивает и
-    /// остывает, а не мигает.
-    static func flashEnvelope(_ phase: Float) -> Float {
-        let p = min(max(phase, 0), 1)
-        let rise: Float = 0.25
-        let shape = p < rise ? p / rise : pow(1 - (p - rise) / (1 - rise), 2)
-        return flashPeak * shape
+    /// Часы проявления с нынешним отрезком. Их же берёт ролик (`AtlasTimelapseExporter`),
+    /// поэтому снаружи они видны.
+    var clock: TimelapseClock {
+        TimelapseClock(playbackStart: playbackStart, playbackEnd: playbackEnd,
+                       duration: duration, reduceMotion: reduceMotion)
     }
 
-    /// Обратная к `3x² − 2x³` на 0…1: из доли рисунка — доля времени.
-    static func inverseSmoothstep(_ value: Double) -> Double {
-        let y = min(1, max(0, value))
-        return 0.5 - sin(asin(1 - 2 * y) / 3)
-    }
+    /// Свечение считается от СОСТОЯНИЯ — порога и вспышки, — а не от времени: порог
+    /// ставит и палец, а пауза посреди вспышки обязана её погасить.
+    var glowWindow: Float { currentTimeline.glowWindow }
+    var glowGain: Float { currentTimeline.glowGain }
+    var glowFloor: Float { currentTimeline.glowFloor }
 
-    /// Свечение головы: десятая часть проигрываемого отрезка (у одной поездки отрезок
-    /// узкий, и общее окно накрыло бы её целиком). Во вспышке окно — весь отрезок, и
-    /// только он: поездки до этой у «Всего атласа» остаются ровными.
-    var glowWindow: Float {
-        if flash > 0 { return max(1e-6, (playbackEnd - playbackStart) * 0.9999) }
-        return max(0.0015, 0.1 * (playbackEnd - playbackStart))
-    }
-
-    /// Во вспышке окно светится ровно, без хвоста фитиля.
-    var glowFloor: Float { flash > 0 ? 1 : 0 }
-
-    /// Сила свечения: полная на ходу и плавно гаснет в последние 8 % отрезка, чтобы
-    /// законченная карта стояла без фитиля; потом — вспышка.
-    var glowGain: Float {
-        if flash > 0 { return flash }
-        let range = max(playbackEnd - playbackStart, 1e-6)
-        let progress = (cutoff - playbackStart) / range
-        guard progress > 0 else { return 0 }
-        return 0.6 * min(1, max(0, (1 - progress) / 0.08))
-    }
+    private var currentTimeline: FogTimeline { clock.timeline(cutoff: cutoff, flash: flash) }
 
     private var initialTrips: [FogTimelineTrip] {
         guard let focusedTripID,
@@ -237,14 +207,9 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
             openedKm = 0
             return
         }
-        let active = mesh.spans.last(where: { $0.t0 <= normalized }) ?? mesh.spans.first
-        currentDate = active?.date
-        openedKm = mesh.spans.reduce(0) { total, span in
-            if normalized >= span.t1 { return total + span.km }
-            guard normalized > span.t0, span.t1 > span.t0 else { return total }
-            let fraction = Double(normalized - span.t0) / Double(span.t1 - span.t0)
-            return total + span.km * min(max(fraction, 0), 1)
-        }
+        let caption = mesh.caption(at: normalized)
+        currentDate = caption.date
+        openedKm = caption.openedKm
     }
 
     @objc private func tick(_ link: CADisplayLink) {
