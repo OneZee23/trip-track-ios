@@ -133,10 +133,20 @@ final class FogFrameEncoder {
 
     private let coveragePipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
-    private var timedCoveragePipeline: MTLRenderPipelineState?
-    private var glowCoveragePipeline: MTLRenderPipelineState?
-    private var glowCompositePipeline: MTLRenderPipelineState?
     private let device: MTLDevice
+    private let library: MTLLibrary
+    /// Конвейеры проявления собираются при первом кадре проявления, а не в `init`:
+    /// обычный «Атлас» открывается чаще, чем проигрывается, и платить за чужие три
+    /// конвейера на каждом открытии ему незачем. Энкодер, как и прежде, рисует с
+    /// одного потока за раз.
+    private lazy var timedPipelines: TimedPipelines? = Self.makeTimedPipelines(
+        device: device, library: library)
+
+    private struct TimedPipelines {
+        let coverage: MTLRenderPipelineState
+        let glowCoverage: MTLRenderPipelineState
+        let glowComposite: MTLRenderPipelineState
+    }
     /// Покрытие свечения головы таймлапса: заводится лениво под размер кадра.
     private var glowTexture: MTLTexture?
 
@@ -150,6 +160,7 @@ final class FogFrameEncoder {
     init?(device: MTLDevice) {
         guard let library = device.makeDefaultLibrary() else { return nil }
         self.device = device
+        self.library = library
 
         let coverage = MTLRenderPipelineDescriptor()
         coverage.vertexFunction = library.makeFunction(name: "fog_coverage_vertex")
@@ -175,7 +186,9 @@ final class FogFrameEncoder {
         else { return nil }
         coveragePipeline = first
         compositePipeline = second
+    }
 
+    private static func makeTimedPipelines(device: MTLDevice, library: MTLLibrary) -> TimedPipelines? {
         let timedCoverage = MTLRenderPipelineDescriptor()
         timedCoverage.vertexFunction = library.makeFunction(name: "fog_coverage_vertex_timed")
         timedCoverage.fragmentFunction = library.makeFunction(name: "fog_coverage_fragment")
@@ -187,7 +200,6 @@ final class FogFrameEncoder {
         timedCoverage.colorAttachments[0].destinationRGBBlendFactor = .one
         timedCoverage.colorAttachments[0].sourceAlphaBlendFactor = .one
         timedCoverage.colorAttachments[0].destinationAlphaBlendFactor = .one
-        timedCoveragePipeline = try? device.makeRenderPipelineState(descriptor: timedCoverage)
 
         let glowCoverage = MTLRenderPipelineDescriptor()
         glowCoverage.vertexFunction = library.makeFunction(name: "fog_glow_vertex")
@@ -200,7 +212,6 @@ final class FogFrameEncoder {
         glowCoverage.colorAttachments[0].destinationRGBBlendFactor = .one
         glowCoverage.colorAttachments[0].sourceAlphaBlendFactor = .one
         glowCoverage.colorAttachments[0].destinationAlphaBlendFactor = .one
-        glowCoveragePipeline = try? device.makeRenderPipelineState(descriptor: glowCoverage)
 
         let glowComposite = MTLRenderPipelineDescriptor()
         glowComposite.vertexFunction = library.makeFunction(name: "fog_composite_vertex")
@@ -213,7 +224,12 @@ final class FogFrameEncoder {
         glowComposite.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
         glowComposite.colorAttachments[0].sourceAlphaBlendFactor = .one
         glowComposite.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        glowCompositePipeline = try? device.makeRenderPipelineState(descriptor: glowComposite)
+
+        guard let coverage = try? device.makeRenderPipelineState(descriptor: timedCoverage),
+              let glow = try? device.makeRenderPipelineState(descriptor: glowCoverage),
+              let composite = try? device.makeRenderPipelineState(descriptor: glowComposite)
+        else { return nil }
+        return TimedPipelines(coverage: coverage, glowCoverage: glow, glowComposite: composite)
     }
 
     /// Однобайтовое покрытие и четырёхбайтовая цель. Форматы перечислены
@@ -248,7 +264,7 @@ final class FogFrameEncoder {
                             coverage: coverage, into: buffer)
         encodeComposite(params: params, coverage: coverage, target: target, into: buffer)
         guard timeline.glowGain > 0, timeline.glowWindow > 0,
-              let glowCoveragePipeline, let glowCompositePipeline,
+              let pipelines = timedPipelines,
               let glow = glowTexture(width: coverage.width, height: coverage.height) else { return }
         let glowPass = MTLRenderPassDescriptor()
         glowPass.colorAttachments[0].texture = glow
@@ -256,7 +272,7 @@ final class FogFrameEncoder {
         glowPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         glowPass.colorAttachments[0].storeAction = .store
         encodeGlow(mesh: mesh, timeline: timeline, params: params,
-                   target: glowPass, pipeline: glowCoveragePipeline, into: buffer)
+                   target: glowPass, pipeline: pipelines.glowCoverage, into: buffer)
 
         let over = MTLRenderPassDescriptor()
         over.colorAttachments[0].texture = target.colorAttachments[0].texture
@@ -264,7 +280,7 @@ final class FogFrameEncoder {
         over.colorAttachments[0].storeAction = .store
         guard over.colorAttachments[0].texture != nil,
               let encoder = buffer.makeRenderCommandEncoder(descriptor: over) else { return }
-        encoder.setRenderPipelineState(glowCompositePipeline)
+        encoder.setRenderPipelineState(pipelines.glowComposite)
         encoder.setFragmentTexture(glow, index: 0)
         var composite = GlowComposite(colour: Self.accentColour(),
                                       params: SIMD4<Float>(timeline.glowGain, 0, 0, 0))
@@ -289,7 +305,7 @@ final class FogFrameEncoder {
     private func encodeTimedCoverage(mesh: FogTimedMesh, timeline: FogTimeline,
                                      params: FogFrameParams, coverage: MTLTexture,
                                      into buffer: MTLCommandBuffer) {
-        guard let timedCoveragePipeline else { return }
+        guard let pipeline = timedPipelines?.coverage else { return }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = coverage
         pass.colorAttachments[0].loadAction = .clear
@@ -297,7 +313,7 @@ final class FogFrameEncoder {
         pass.colorAttachments[0].storeAction = .store
         guard params.viewportPoints.width > 0, params.visible.width > 0,
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.setRenderPipelineState(timedCoveragePipeline)
+        encoder.setRenderPipelineState(pipeline)
 
         let frame = params.frame
         let rect = params.visible

@@ -1448,6 +1448,9 @@ SDF uniform-ом вместо маски `VeilRevealMask`). Кольца заг�
   (`fog_coverage_vertex_timed`, свечение), а законченный кадр без свечения
   совпадает с `FogFrameEncoder.encode` байт в байт: держит
   `FogTimelapsePixelTests.testFinishedTimedFrameMatchesOriginalEncoderByteForByte`.
+  Конвейеры проявления собираются лениво, при первом его кадре
+  (`FogFrameEncoder.timedPipelines`): «Атлас» открывают чаще, чем проигрывают,
+  и `init` энкодера остался прежним.
 - **`pad` в униформах обязателен.** В Metal вложенная `FogUniforms` занимает
   48 байт (добита до выравнивания `float4`), а Swift кладёт следующее поле
   сразу за её 40 байтами. Без `pad` шейдер читал порог времени на восемь байт
