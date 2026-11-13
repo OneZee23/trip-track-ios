@@ -138,15 +138,20 @@ enum AtlasTimelapseExporter {
         }
         var frame = 0
 
+        /// Недописанный ролик не остаётся ни открытым, ни на диске.
+        func abandon(_ error: Error) -> Error {
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: url)
+            return error
+        }
+
         /// Один кадр: `fill` кладёт картинку в буфер (байты, строка), подписи — поверх.
         func append(_ fill: (UnsafeMutableRawPointer, Int) -> Void) async throws {
-            if Task.isCancelled {
-                writer.cancelWriting()
-                try? FileManager.default.removeItem(at: url)
-                throw CancellationError()
-            }
+            if Task.isCancelled { throw abandon(CancellationError()) }
             while !input.isReadyForMoreMediaData {
-                try await Task.sleep(nanoseconds: 2_000_000)
+                // Отмена приходит и сюда, пока кодировщик занят: убирать за собой обязана
+                // и эта дверь.
+                do { try await Task.sleep(nanoseconds: 2_000_000) } catch { throw abandon(error) }
             }
             let appended: Bool = autoreleasepool {
                 guard let pool = adaptor.pixelBufferPool else { return false }
@@ -161,11 +166,7 @@ enum AtlasTimelapseExporter {
                 return adaptor.append(buffer, withPresentationTime:
                     CMTime(value: Int64(frame), timescale: framesPerSecond))
             }
-            guard appended else {
-                writer.cancelWriting()
-                try? FileManager.default.removeItem(at: url)
-                throw Failure.writer
-            }
+            guard appended else { throw abandon(Failure.writer) }
             frame += 1
             progress(Double(frame) / Double(total))
         }
@@ -196,11 +197,7 @@ enum AtlasTimelapseExporter {
                                       palette: job.palette, cells: job.cells,
                                       into: base, bytesPerRow: rowBytes)
             }
-            guard rendered else {
-                writer.cancelWriting()
-                try? FileManager.default.removeItem(at: url)
-                throw Failure.writer
-            }
+            guard rendered else { throw abandon(Failure.writer) }
             try await append(mapFrame(cutoff: timeline.cutoff))
         }
         // Стоящая карта — один и тот же кадр без свечения: туман считается один раз.
