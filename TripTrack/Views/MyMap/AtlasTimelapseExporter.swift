@@ -38,6 +38,43 @@ enum AtlasTimelapseExporter {
 
     enum Failure: Error { case writer }
 
+    /// Пускает работу ролика только в активное приложение. Из фона GPU трогать нельзя:
+    /// IOAF и убитое системой приложение (см. `FogMetalVeil.draw`), а сборка идёт секунды,
+    /// и уйти на это время в другое приложение человек вправе. Сборка встаёт и идёт дальше,
+    /// когда он вернётся. Пауза начинается уже с неактивности (Пункт управления, звонок,
+    /// переход в другое приложение): до фона из неё ещё шаг, и начатый кадр успевает
+    /// закончиться раньше.
+    final class ForegroundGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var active: Bool
+        private let center: NotificationCenter
+        private var tokens: [NSObjectProtocol] = []
+
+        /// Ролик заказывают нажатием, то есть из активного приложения. Центр уведомлений —
+        /// швом: тесту нельзя рассылать «приложение ушло» всему приложению-хозяину.
+        init(center: NotificationCenter = .default, active: Bool = true) {
+            self.center = center
+            self.active = active
+            tokens = [
+                center.addObserver(forName: UIApplication.willResignActiveNotification,
+                                   object: nil, queue: nil) { [weak self] _ in self?.set(false) },
+                center.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                   object: nil, queue: nil) { [weak self] _ in self?.set(true) },
+            ]
+        }
+
+        deinit { tokens.forEach { center.removeObserver($0) } }
+
+        var isActive: Bool { lock.withLock { active } }
+
+        private func set(_ value: Bool) { lock.withLock { active = value } }
+
+        /// Ждёт активного приложения; отмена приходит и сюда.
+        func waitUntilActive() async throws {
+            while !isActive { try await Task.sleep(nanoseconds: 100_000_000) }
+        }
+    }
+
     /// Сколько кадров в ролике: проявление со вспышкой, стоящая карта, карточка.
     static func frameCount(for clock: TimelapseClock) -> (reveal: Int, hold: Int, card: Int) {
         let fps = Double(framesPerSecond)
@@ -61,7 +98,7 @@ enum AtlasTimelapseExporter {
     /// что под туманом на экране. Лесенка повторов — от постера: холодная выборка плиток
     /// регулярно приходит пустой с первого раза. `nil` — карты нет, и ролика без неё не
     /// будет: туман поверх пустой сетки показал бы белые дороги в никуда.
-    static func snapshot(of rect: MKMapRect) async -> UIImage? {
+    static func snapshot(of rect: MKMapRect, foreground: ForegroundGate) async -> UIImage? {
         let options = MKMapSnapshotter.Options()
         options.mapRect = rect
         options.size = pointSize
@@ -73,6 +110,9 @@ enum AtlasTimelapseExporter {
         options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
         for delay in [UInt64(0), 700_000_000, 2_000_000_000] {
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+            // Снимок, начатый в фоне, приезжает пустым, и ушедший на минуту человек
+            // получил бы «карта не загрузилась» вместо ролика.
+            try? await foreground.waitUntilActive()
             if Task.isCancelled { return nil }
             if let snapshot = try? await MKMapSnapshotter(options: options).start(),
                let usable = AtlasSharePoster.usableSnapshot(snapshot.image) {
@@ -85,6 +125,7 @@ enum AtlasTimelapseExporter {
 
     /// Пишет ролик и отдаёт его адрес. `progress` — доля готовых кадров, с любого потока.
     static func export(_ job: Job, background: UIImage, endCardLine: String,
+                       foreground: ForegroundGate,
                        progress: @escaping (Double) -> Void) async throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("reveal-export")
         // Папка чистится перед каждым роликом: иначе файлы копились бы вечно.
@@ -145,9 +186,16 @@ enum AtlasTimelapseExporter {
             return error
         }
 
+        /// Следующий кадр можно начинать: не отменили, и приложение активно. Ждать фона
+        /// приходится и кодировщику видео: его система в фоне тоже отнимает.
+        func proceed() async throws {
+            if Task.isCancelled { throw abandon(CancellationError()) }
+            do { try await foreground.waitUntilActive() } catch { throw abandon(error) }
+        }
+
         /// Один кадр: `fill` кладёт картинку в буфер (байты, строка), подписи — поверх.
         func append(_ fill: (UnsafeMutableRawPointer, Int) -> Void) async throws {
-            if Task.isCancelled { throw abandon(CancellationError()) }
+            try await proceed()
             while !input.isReadyForMoreMediaData {
                 // Отмена приходит и сюда, пока кодировщик занят: убирать за собой обязана
                 // и эта дверь.
@@ -191,6 +239,7 @@ enum AtlasTimelapseExporter {
             let elapsed = min(job.clock.totalDuration, Double(index) / Double(framesPerSecond))
             let timeline = job.clock.frame(at: elapsed)
             finished = timeline
+            try await proceed()
             let rendered = fogBytes.withUnsafeMutableBytes { raw -> Bool in
                 guard let base = raw.baseAddress else { return false }
                 return session.render(mesh: job.mesh, timeline: timeline, rect: job.camera,
@@ -202,6 +251,7 @@ enum AtlasTimelapseExporter {
         }
         // Стоящая карта — один и тот же кадр без свечения: туман считается один раз.
         let still = FogTimeline(cutoff: finished.cutoff, glowWindow: finished.glowWindow, glowGain: 0)
+        try await proceed()
         _ = fogBytes.withUnsafeMutableBytes { raw -> Bool in
             guard let base = raw.baseAddress else { return false }
             return session.render(mesh: job.mesh, timeline: still, rect: job.camera,
@@ -219,6 +269,8 @@ enum AtlasTimelapseExporter {
             }
         }
 
+        // Дописывает хвост кодировщик, поэтому и это — только в активном приложении.
+        try await proceed()
         input.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else {

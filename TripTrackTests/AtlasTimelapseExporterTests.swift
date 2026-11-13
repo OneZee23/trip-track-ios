@@ -28,7 +28,8 @@ final class AtlasTimelapseExporterTests: XCTestCase {
     func testExportWritesTheWholeRevealAtFullSize() async throws {
         let (job, background) = try makeJob(duration: 1)
         let url = try await AtlasTimelapseExporter.export(job, background: background,
-                                                          endCardLine: "Туман") { _ in }
+                                                          endCardLine: "Туман",
+                                                          foreground: alwaysActive()) { _ in }
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
@@ -62,7 +63,8 @@ final class AtlasTimelapseExporterTests: XCTestCase {
         var lastProgress = 0.0
         let task = Task {
             try await AtlasTimelapseExporter.export(job, background: background,
-                                                    endCardLine: "Туман") { lastProgress = $0 }
+                                                    endCardLine: "Туман",
+                                                    foreground: alwaysActive()) { lastProgress = $0 }
         }
         try await Task.sleep(nanoseconds: 400_000_000)
         task.cancel()
@@ -77,7 +79,34 @@ final class AtlasTimelapseExporterTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    /// Ушёл из приложения во время сборки — ни кадра, пока не вернулся: GPU из фона —
+    /// это убитое приложение. Вернулся — ролик дописывается целиком.
+    func testExportWaitsWhileTheAppIsNotActive() async throws {
+        let (job, background) = try makeJob(duration: 1)
+        let center = NotificationCenter()
+        let foreground = AtlasTimelapseExporter.ForegroundGate(center: center)
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        XCTAssertFalse(foreground.isActive)
+        var lastProgress = 0.0
+        let task = Task {
+            try await AtlasTimelapseExporter.export(job, background: background,
+                                                    endCardLine: "Туман",
+                                                    foreground: foreground) { lastProgress = $0 }
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(lastProgress, 0, "в неактивном приложении не собрано ни кадра")
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        let url = try await task.value
+        XCTAssertEqual(lastProgress, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
     // MARK: - Помощники
+
+    /// Свой центр уведомлений: настоящий слышит приложение-хозяин тестов.
+    private func alwaysActive() -> AtlasTimelapseExporter.ForegroundGate {
+        AtlasTimelapseExporter.ForegroundGate(center: NotificationCenter())
+    }
 
     /// Маршрут поперёк середины кадра, от 20 % до 80 % ширины; мгла ночная, подложка
     /// ровная серая вместо снимка карты (снапшоттер в тестах не работает).

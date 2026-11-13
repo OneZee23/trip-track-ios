@@ -272,13 +272,15 @@ struct AtlasTimelapseView: View {
             unit: distanceUnit)
         let language = lang.language
         let endCardLine = AppStrings.timelapseEndCard(language)
+        let foreground = AtlasTimelapseExporter.ForegroundGate()
         withAnimation(.easeOut(duration: 0.2)) { exportProgress = 0 }
         exportTask = Task {
             defer {
                 exportTask = nil
                 withAnimation(.easeOut(duration: 0.2)) { exportProgress = nil }
             }
-            guard let background = await AtlasTimelapseExporter.snapshot(of: job.camera) else {
+            guard let background = await AtlasTimelapseExporter.snapshot(
+                of: job.camera, foreground: foreground) else {
                 if !Task.isCancelled {
                     toast = ToastItem(type: .error, message: AppStrings.timelapseExportNoMap(language))
                 }
@@ -286,7 +288,7 @@ struct AtlasTimelapseView: View {
             }
             do {
                 let url = try await AtlasTimelapseExporter.export(
-                    job, background: background, endCardLine: endCardLine
+                    job, background: background, endCardLine: endCardLine, foreground: foreground
                 ) { value in
                     Task { @MainActor in
                         // Отменённый ролик не возвращает полосу запоздавшим кадром.
