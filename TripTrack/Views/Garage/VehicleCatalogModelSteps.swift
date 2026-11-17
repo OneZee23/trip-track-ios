@@ -175,18 +175,24 @@ struct VehicleCatalogModelSteps: View {
         var body: some View {
             let c = AppTheme.colors(for: scheme)
             VStack(spacing: 0) {
-                HStack {
-                    Button { dismiss() } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "chevron.left")
-                            Text(AppStrings.back(lang.language))
-                        }
-                        .font(.inter(15, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                        .frame(minHeight: 48).contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableCardStyle())
-                    Spacer()
+                // Заголовок по центру, как у первой страницы («Марка и
+                // модель»): в `HStack` за `Spacer` он уезжал к правому краю.
+                ZStack {
                     Text(title).font(.inter(17, weight: .bold)).foregroundStyle(c.text)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 96)
+                    HStack {
+                        Button { dismiss() } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "chevron.left")
+                                Text(AppStrings.back(lang.language))
+                            }
+                            .font(.inter(15, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                            .frame(minHeight: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressableCardStyle())
+                        Spacer()
+                    }
                 }
                 .padding(.horizontal, 16)
                 ScrollView {
