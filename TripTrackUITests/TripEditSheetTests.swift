@@ -94,6 +94,20 @@ final class TripEditSheetTests: XCTestCase {
             app.buttons.matching(identifier: "photo_picker_done").firstMatch.exists,
             "the picker must offer «Готово»"
         )
+
+        // Долгое нажатие открывает снимок крупно, а кнопка под ним решает за
+        // сетку (находка 2 QA 16 ноября): посмотрел — выбрал, не ища тот же
+        // квадрат обратно.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.35)).press(forDuration: 0.6)
+        let preview = app.descendants(matching: .any)["photo_preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 3), "long press opens the photo large")
+        usleep(1_000_000)
+        snap("08_photo_preview")
+        let toggle = app.buttons["photo_preview_toggle"].firstMatch
+        XCTAssertTrue(toggle.exists, "the preview offers to pick the photo")
+        toggle.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 3), "picking closes the preview")
+        snap("09_photo_picked_from_preview")
     }
 
     private func openFirstTrip() {

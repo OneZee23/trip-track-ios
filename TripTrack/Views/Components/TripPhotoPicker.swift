@@ -225,13 +225,22 @@ struct TripPhotoPicker: View {
                     .padding(6)
             }
             .contentShape(Rectangle())
-            .onTapGesture { toggle(asset) }
+            // После долгого нажатия тап молчит: отпущенный палец распознаётся ещё и
+            // как тап, и снимок под просмотром выбирался бы сам.
+            .onTapGesture {
+                guard previewAsset == nil else { return }
+                toggle(asset)
+            }
             // Долгое нажатие — посмотреть крупно. Порог короче системного
             // контекстного меню: здесь нечего выбирать, кроме самого снимка.
-            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 12) {
-                Haptics.tap()
-                previewAsset = asset
-            }
+            // Жест ОДНОВРЕМЕННЫЙ: обычный `onLongPressGesture` рядом с тапом не
+            // срабатывал вовсе — нажатие забирал тап, и снимок просто выбирался
+            // (поймано UI-тестом, а не глазами).
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.35, maximumDistance: 12).onEnded { _ in
+                    Haptics.tap()
+                    previewAsset = asset
+                })
             .accessibilityLabel(order.map { "\($0)" } ?? AppStrings.photos(lang.language))
             .accessibilityAction(named: AppStrings.photoPickerPreview(lang.language)) { previewAsset = asset }
     }
