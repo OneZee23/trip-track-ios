@@ -74,8 +74,10 @@ final class RecordingFinishFlowTests: XCTestCase {
         let title = app.staticTexts["stop_confirm_title"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5), file: file, line: line)
         XCTAssertEqual(title.label, "Завершить без сохранения?", file: file, line: line)
+        // Фиксов нет вовсе (`-no-gps-fix`), и с 0.9.5 запись говорит именно это,
+        // а не «слишком короткая»: причина `.noTrackPoints`.
         XCTAssertEqual(app.staticTexts["stop_confirm_explanation"].firstMatch.label,
-                       "Поездка слишком короткая и не попадёт в историю.", file: file, line: line)
+                       "В записи нет точек GPS. Запись не попадёт в историю.", file: file, line: line)
         assertLabelContains(button("stop_confirm_finish"), "Завершить без сохранения", file: file, line: line)
         assertLabelContains(button("stop_confirm_cancel"), "Вернуться к записи", file: file, line: line)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Завершить и сохранить")).firstMatch.exists,

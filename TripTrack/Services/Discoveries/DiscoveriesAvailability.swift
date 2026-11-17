@@ -43,6 +43,17 @@ enum DiscoveriesAvailability {
     /// «discoveries») → вшитое значение. Без сети и без кэша — вшитое, то есть
     /// поведение до 0.9.0.
     static var isActive: Bool {
-        isEnabledOverride ?? RemoteConfigStore.shared.flag("discoveries") ?? isEnabled
+        isEnabledOverride ?? debugForced ?? RemoteConfigStore.shared.flag("discoveries") ?? isEnabled
+    }
+
+    /// `-debug-discoveries` включает находки для снимков на симуляторе, пока сама
+    /// фича скрыта: иначе её экраны нечем проверить до того дня, когда флаг вернут.
+    /// Только в отладочной сборке.
+    private static var debugForced: Bool? {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-debug-discoveries") ? true : nil
+        #else
+        nil
+        #endif
     }
 }

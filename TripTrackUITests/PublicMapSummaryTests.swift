@@ -34,7 +34,7 @@ final class PublicMapSummaryTests: XCTestCase {
         pill.tap()
         XCTAssertTrue(app.staticTexts["profile_display_name"].firstMatch.waitForExistence(timeout: 10))
 
-        let mapCard = app.staticTexts["Карта"].firstMatch
+        let mapCard = app.buttons["profile_map_entry"].firstMatch
         for _ in 0..<6 where !(mapCard.exists && mapCard.isHittable) { app.swipeUp() }
         XCTAssertTrue(mapCard.waitForExistence(timeout: 5))
         mapCard.tap()

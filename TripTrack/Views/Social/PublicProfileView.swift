@@ -1681,7 +1681,7 @@ struct PublicProfileView: View {
         if visibility.achievements, canOpenAchievements {
             if visibility.stats || (visibility.map && hasPublicRoutes) { Text("·").accessibilityHidden(true) }
             Button(action: openAchievements) { Text(AppStrings.achievementsSection(lang.language)).frame(minHeight: 44) }
-                .buttonStyle(PressableCardStyle()).accessibilityIdentifier("public_achievements_all")
+                .buttonStyle(PressableCardStyle()).accessibilityIdentifier("profile_achievements_entry")
         }
         if canOpenHub, garagePreviewVehicles.count > 1 {
             if visibility.stats || (visibility.map && hasPublicRoutes) || (visibility.achievements && canOpenAchievements) { Text("·").accessibilityHidden(true) }

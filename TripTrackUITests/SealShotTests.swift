@@ -18,6 +18,8 @@ final class SealShotTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments += [
             "-hasCompletedOnboarding", "<true/>", "-seed-map-demo", "-seed-discoveries",
+            // Находки скрыты флагом с 0.8.0; снимки держат их экраны до возвращения.
+            "-debug-discoveries",
         ]
         app.launch()
     }

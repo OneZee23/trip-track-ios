@@ -20,7 +20,9 @@ final class PublicProfileFindsShotTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = true
         app = XCUIApplication()
-        app.launchArguments += ["-hasCompletedOnboarding", "<true/>", "-debug-profile-finds"]
+        // Находки скрыты флагом с 0.8.0; снимок держит секцию до возвращения.
+        app.launchArguments += ["-hasCompletedOnboarding", "<true/>", "-debug-profile-finds",
+                                "-debug-discoveries"]
         app.launch()
     }
 

@@ -27,8 +27,7 @@ final class FinishScreenTests: XCTestCase {
         app.buttons.matching(identifier: "tab_profile").firstMatch.tap()
         usleep(1_500_000)
 
-        let gear = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS 'gearshape'")).firstMatch
+        let gear = app.buttons.matching(identifier: "profile_gear").firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 8), "profile has a settings control")
         gear.tap()
         usleep(1_500_000)

@@ -18,6 +18,8 @@ final class RevealedBlockShotTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments += [
             "-hasCompletedOnboarding", "<true/>", "-seed-map-demo", "-seed-discoveries",
+            // Находки скрыты флагом с 0.8.0, и отладочный финиш без них молчит.
+            "-debug-discoveries",
         ]
         app.launch()
     }
@@ -33,8 +35,7 @@ final class RevealedBlockShotTests: XCTestCase {
         app.buttons.matching(identifier: "tab_profile").firstMatch.tap()
         usleep(1_500_000)
 
-        let gear = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS 'gearshape'")).firstMatch
+        let gear = app.buttons.matching(identifier: "profile_gear").firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 8), "у профиля есть шестерёнка")
         gear.tap()
         usleep(1_500_000)

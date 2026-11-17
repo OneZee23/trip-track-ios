@@ -104,7 +104,7 @@ final class AtlasChromeGeometryTests: XCTestCase {
         seen.append(("после шторки «Вид карты»", tabBar, header))
 
         // Выбранное место: слот занимает карточка, шторка уходит в подсказку.
-        let pin = app.otherElements.matching(identifier: "place_pin").firstMatch
+        let pin = app.otherElements.matching(identifier: "atlas_place_pin").firstMatch
         if pin.waitForExistence(timeout: 20), pin.isHittable {
             pin.tap()
             usleep(2_000_000)

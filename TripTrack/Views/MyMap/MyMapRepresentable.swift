@@ -1483,6 +1483,9 @@ struct MyMapRepresentable: UIViewControllerRepresentable {
                 if let pin = view as? PlacePinView {
                     paint(pin, with: place, selectedId: installedPlaceSelection)
                 }
+                // Своё имя, а не `place_pin` вкладки «Места»: её карта живёт в дереве
+                // и тогда, когда открыт «Атлас», и тест попадал в её невидимую булавку.
+                view.accessibilityIdentifier = "atlas_place_pin"
                 return view
             case let hint as RiddleHintAnnotation:
                 let view = mapView.dequeueReusableAnnotationView(

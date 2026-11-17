@@ -41,7 +41,7 @@ final class AtlasPlacePinsTests: XCTestCase {
         sleep(5)
         snap("w081_atlas_places")
 
-        let pins = app.otherElements.matching(identifier: "place_pin")
+        let pins = app.otherElements.matching(identifier: "atlas_place_pin")
         XCTAssertGreaterThan(pins.count, 0,
                              "булавок мест на «Атласе» нет\n\(app.debugDescription)")
 
@@ -49,7 +49,8 @@ final class AtlasPlacePinsTests: XCTestCase {
         let pin = pins.firstMatch
         if pin.isHittable {
             pin.tap()
-            let card = app.buttons["atlas_place_card"]
+            // Карточка — контейнер со своими кнопками, а не кнопка сама.
+            let card = app.descendants(matching: .any)["atlas_place_card"].firstMatch
             XCTAssertTrue(card.waitForExistence(timeout: 5),
                           "карточка места не появилась\n\(app.debugDescription)")
             snap("w081_atlas_place_card")

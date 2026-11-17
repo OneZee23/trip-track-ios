@@ -276,8 +276,7 @@ final class TripTrackUITests: XCTestCase {
     /// «…» menu — then the clubs teaser reached via profile (0.6.8). The
     /// demo place only appears after `DebugMapSeed` runs, and that only
     /// happens at process launch, so the app is relaunched here instead of
-    /// reused from `setUpWithError` — same trick as
-    /// `MyMapTourTests.mapLuminanceAtStreetZoom`.
+    /// reused from `setUpWithError`.
     func test_zz_places_shots() {
         app.terminate()
         app = XCUIApplication()
@@ -323,6 +322,13 @@ final class TripTrackUITests: XCTestCase {
         // Клубы переехали из вкладки в профиль (0.6.8): строка под гаражом.
         let me = app.buttons.matching(identifier: "tab_profile").firstMatch
         if me.waitForExistence(timeout: 3) { me.tap(); sleep(2) }
+        // С ревью 2 октября 2026 заполненный «Я» складывает гараж, PRO,
+        // достижения и клубы под один переключатель — сначала открыть его.
+        let sections = app.buttons["profile_sections_toggle"].firstMatch
+        for _ in 0..<5 where !(sections.exists && sections.isHittable) {
+            win.swipeUp(); usleep(700_000)
+        }
+        if sections.waitForExistence(timeout: 3) { sections.tap(); usleep(700_000) }
         let row = app.buttons.matching(identifier: "profile_clubs_row").firstMatch
         // `.exists`, and even `.isHittable`, are not enough: with the demo
         // seed (46 trips — a fixed height for «Достижения»/«Гараж» above

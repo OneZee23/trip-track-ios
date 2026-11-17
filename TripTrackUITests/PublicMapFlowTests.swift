@@ -25,7 +25,7 @@ final class PublicMapFlowTests: XCTestCase {
         pill.tap()
         XCTAssertTrue(app.staticTexts["profile_display_name"].firstMatch.waitForExistence(timeout: 10))
 
-        let mapCard = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Карта")).firstMatch
+        let mapCard = app.buttons["profile_map_entry"].firstMatch
         for _ in 0..<6 where !(mapCard.exists && mapCard.isHittable) {
             app.swipeUp()
         }

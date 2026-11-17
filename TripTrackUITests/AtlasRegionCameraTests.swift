@@ -33,13 +33,24 @@ final class AtlasRegionCameraTests: XCTestCase {
         XCTAssertTrue(maps.waitForExistence(timeout: 25), "нет вкладки «Атлас»")
         maps.tap()
 
-        let region = app.buttons["atlas_region_RU-KDA"].firstMatch
-        XCTAssertTrue(region.waitForExistence(timeout: 25), "нет карточки края")
-        // Карта дорисовывает первый кадр уже после того, как список готов.
+        XCTAssertTrue(app.buttons["atlas_explored_title"].firstMatch.waitForExistence(timeout: 25),
+                      "сводка «Атласа» не открылась")
+        // Карта дорисовывает первый кадр уже после того, как сводка готова.
         usleep(4_000_000)
         let before = mapGrid()
         attach("atlas_camera_before")
 
+        // Строки регионов в шторке v3 (0.8.2) живут в раскрытом списке, а не
+        // под сводкой; полоса карты выше подсостояния региона видна и после.
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            .press(forDuration: 0.05,
+                   thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        // Адыгея, а не край: край на демо-сиде и есть почти весь атлас, и камера
+        // сводки уже стоит на нём — расхождение выходило в сотую. Адыгею же
+        // нажимал владелец в своём отчёте.
+        let region = app.buttons["atlas_region_RU-AD"].firstMatch
+        XCTAssertTrue(region.waitForExistence(timeout: 25), "нет строки Адыгеи")
         region.tap()
         // Пружина камеры MapKit плюс кадр тумана.
         usleep(5_000_000)

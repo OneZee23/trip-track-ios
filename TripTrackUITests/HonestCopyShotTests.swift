@@ -35,15 +35,28 @@ final class HonestCopyShotTests: XCTestCase {
 
     func testSampleTripCardRu() {
         launch(page: 1, lang: "ru")
-        XCTAssertTrue(app.staticTexts["Пример"].waitForExistence(timeout: 5),
-                      "a mock trip must be labelled as an example, not as recorded")
+        assertHonestCard(example: "Пример", ownTripPrefix: "Поездка ·")
         capture("onboarding-sample-ru")
     }
 
     func testSampleTripCardEn() {
         launch(page: 1, lang: "en")
-        XCTAssertTrue(app.staticTexts["Example"].waitForExistence(timeout: 5))
+        assertHonestCard(example: "Example", ownTripPrefix: "Trip ·")
         capture("onboarding-sample-en")
+    }
+
+    /// Без поездок на карточке пример, и он подписан «Пример»; с поездками —
+    /// своя последняя поездка, и подписи нет. Контейнер у тестов общий, и до
+    /// этого класса прогон часто уже засеял поездки, поэтому годятся оба кадра.
+    private func assertHonestCard(example: String, ownTripPrefix: String) {
+        let label = app.staticTexts[example]
+        let ownTrip = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", ownTripPrefix)).firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 5) || ownTrip.exists,
+                      "a mock trip must be labelled as an example, not as recorded")
+        if ownTrip.exists {
+            XCTAssertFalse(label.exists, "a real trip is not an example")
+        }
     }
 
     func testLocationExplanationRu() {

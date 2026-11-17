@@ -1,7 +1,8 @@
 import XCTest
 
 /// Tapping a tab must change the screen, not just its selected icon. Also
-/// checks that the shared bar disappears for expanded Atlas and trip detail.
+/// checks that the shared bar stays on the expanded Atlas and disappears for
+/// recording and trip detail.
 final class TabBarNavigationTests: XCTestCase {
     func testTabsRespondAndBarFollowsPresentedScreen() {
         continueAfterFailure = false
@@ -25,11 +26,11 @@ final class TabBarNavigationTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Foreign trip preview"].firstMatch.waitForExistence(timeout: 20))
         tap("tab_maps")
         XCTAssertTrue(app.buttons["atlas_appearance"].waitForExistence(timeout: 15))
-        tap("mymap_grabber")
-        tap("mymap_grabber")
-        XCTAssertTrue(app.textFields["atlas_search"].waitForExistence(timeout: 10))
-        absent(app.buttons["tab_home"])
-        tap("mymap_close")
+        // Атлас v3 (0.8.2): шторка раскрывается в список, а таб-бар не прячется
+        // ни в одном её положении — на этой вкладке его не накрывает ничего.
+        tap("atlas_sheet_handle")
+        XCTAssertTrue(app.buttons["tab_home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab_home"].isHittable, "tab bar stays on the expanded Atlas")
         tap("tab_places")
         absent(app.buttons["atlas_appearance"])
         let places = app.descendants(matching: .any).matching(NSPredicate(

@@ -4,9 +4,9 @@ import XCTest
 /// 22 Oct 2026: «хочу посмотреть список всех ачивок другого юзера»).
 ///
 /// Offline fixture: the profile's `recentBadges` holds five ids and
-/// `/users/:id/badges` ten, one of them an earned secret. The card must count
-/// the ten, and the screen behind it must be the «Достижения» screen with the
-/// owner's name under the title.
+/// `/users/:id/badges` ten, one of them an earned secret. «Достижения» in the
+/// profile's sections row opens the «Достижения» screen with the owner's name
+/// under the title, and that screen counts the ten, not the preview.
 final class PublicAchievementsFlowTests: XCTestCase {
     func testTheCardOpensTheWholeCollection() throws {
         continueAfterFailure = false
@@ -23,12 +23,14 @@ final class PublicAchievementsFlowTests: XCTestCase {
         pill.tap()
         XCTAssertTrue(app.staticTexts["profile_display_name"].firstMatch.waitForExistence(timeout: 10))
 
-        let all = app.buttons["public_achievements_all"].firstMatch
+        // С 0.9.1 разделы чужого профиля — одной строкой, карточки достижений
+        // на нём нет: вход — «Достижения» в этой строке, а счёт «10 из» живёт
+        // на самом экране.
+        let all = app.buttons["profile_achievements_entry"].firstMatch
         for _ in 0..<8 where !(all.exists && all.isHittable) {
             app.swipeUp()
         }
-        XCTAssertTrue(all.waitForExistence(timeout: 5), "The card links to the whole collection")
-        XCTAssertTrue(all.label.hasPrefix("10 из "), "The card counts the whole list, not the preview: \(all.label)")
+        XCTAssertTrue(all.waitForExistence(timeout: 5), "The profile links to the whole collection")
         attach(app, "public_achievements_card")
 
         all.tap()

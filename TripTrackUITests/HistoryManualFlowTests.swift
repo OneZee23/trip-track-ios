@@ -28,7 +28,9 @@ final class HistoryManualFlowTests: XCTestCase {
         reveal(app.buttons["profile_history_clear_filters"])
         snapshot("history-empty-search")
         tap("profile_history_clear_filters")
-        XCTAssertEqual(search.value as? String, search.placeholderValue)
+        // Пустое поле: до iOS 27 XCTest отдаёт в `value` подсказку, с iOS 27 — `nil`.
+        let typed = (search.value as? String) ?? ""
+        XCTAssertTrue(typed.isEmpty || typed == search.placeholderValue, "фильтры сброшены вместе с поиском")
         reveal(search, upwards: false)
         search.tap()
         search.typeText("На работу\n")
