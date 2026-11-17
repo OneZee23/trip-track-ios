@@ -406,12 +406,16 @@ struct ProfileHeroCard: View {
 
     @ViewBuilder
     private func statColumns(stretch: Bool) -> some View {
-        column(value: privacyStats ? "••••" : "\(trips)", label: AppStrings.trips(lang.language), stretch: stretch)
+        column(value: privacyStats ? "••••" : "\(trips)",
+               label: privacyStats ? AppStrings.trips(lang.language) : AppStrings.nounTrips(lang.language, trips),
+               stretch: stretch)
         if !stretch { Spacer(minLength: 0) }
         column(value: privacyStats ? "••••" : Measure.distanceValue(km: km, unit: distanceUnit, lang: lang.language),
                label: AppStrings.statsKmTotal(lang.language, unit: distanceUnit), stretch: stretch)
         if !stretch { Spacer(minLength: 0) }
-        column(value: privacyStats ? "••••" : "\(regions)", label: AppStrings.statsRegions(lang.language), stretch: stretch)
+        column(value: privacyStats ? "••••" : "\(regions)",
+               label: privacyStats ? AppStrings.statsRegions(lang.language) : AppStrings.nounRegions(lang.language, regions),
+               stretch: stretch)
     }
 
     private func column(value: String, label: String, stretch: Bool) -> some View {

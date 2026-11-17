@@ -57,12 +57,12 @@ struct ProfileStatsStrip: View {
             onTap()
         } label: {
             HStack(spacing: 0) {
-                column(value: "\(trips)", label: AppStrings.trips(lang.language), c: c)
+                column(value: "\(trips)", label: AppStrings.nounTrips(lang.language, trips), c: c)
                 divider(c)
                 column(value: Measure.distanceValue(km: km, unit: distanceUnit, lang: lang.language),
                        label: AppStrings.statsKmTotal(lang.language, unit: distanceUnit), c: c)
                 divider(c)
-                column(value: "\(regions)", label: AppStrings.statsRegions(lang.language), c: c)
+                column(value: "\(regions)", label: AppStrings.nounRegions(lang.language, regions), c: c)
             }
             .padding(.vertical, 14)
             .surfaceCard(cornerRadius: 16)
