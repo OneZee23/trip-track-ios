@@ -57,6 +57,15 @@ final class MeasureFormatTests: XCTestCase {
     /// Сломанный семпл GPS и битая запись приезжают в форматтер как `nan`, а
     /// `Int(nan)` — это не ноль, это падение процесса. Форматтер не имеет
     /// права ронять экран.
+    /// Пресеты скрытия начала и конца (200/500/1000 м) в милях: человек
+    /// выбирает их по цифре, карты рядом нет, и «656 ft» читалось пересчётом.
+    func testRadiusPresetsReadAsRoundFeet() {
+        XCTAssertEqual(Measure.radius(metres: 200, unit: .miles, lang: .en), "650 ft")
+        XCTAssertEqual(Measure.radius(metres: 500, unit: .miles, lang: .en), "1,650 ft")
+        XCTAssertEqual(Measure.radius(metres: 1000, unit: .miles, lang: .en), "3,300 ft")
+        XCTAssertEqual(Measure.radius(metres: 500, unit: .km, lang: .en), "500 m")
+    }
+
     func testNonFiniteInputDoesNotCrash() {
         for unit in DistanceUnit.allCases {
             for style in styles {

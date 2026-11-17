@@ -245,14 +245,19 @@ enum Measure {
     ///
     /// Шаги радиуса хранятся В МЕТРАХ и не переводятся (200/500/1000 — это
     /// контракт `HomeSettings.Radius` и ключ в `UserDefaults`); переводится
-    /// только показ, и круглыми в футах числа быть не обязаны — настоящая
-    /// обратная связь здесь круг на карте, а не цифра.
+    /// только показ. В футах он округляется до 50 (17 ноября 2026): у зоны
+    /// дома обратная связь — круг на карте, но тот же радиус спрашивает
+    /// разовый вопрос о скрытии начала и конца, где карты нет, и человек с
+    /// милями видел «656 ft, 1 640 ft, 3 281 ft» — пересчёт, а не выбор.
+    /// Расхождение в шесть футов на зоне приватности ничего не значит.
     static func radius(
         metres: Double,
         unit: DistanceUnit,
         lang: LanguageManager.Language
     ) -> String {
-        let shown = number(unit.elevation(fromMetres: metres), style: .grouped, unit: unit, lang: lang)
+        let raw = unit.elevation(fromMetres: metres)
+        let rounded = unit == .miles && raw >= 100 ? (raw / 50).rounded() * 50 : raw
+        let shown = number(rounded, style: .grouped, unit: unit, lang: lang)
         let symbol = AppStrings.unitElevationShort(
             lang, unit: unit, value: shown.value, fractionDigits: shown.fractionDigits)
         return "\(shown.text) \(symbol)"
