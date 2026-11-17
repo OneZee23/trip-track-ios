@@ -29,7 +29,7 @@ struct VehicleEditFormView: View {
     /// has to be its own deliberate answer.
     @State private var plateVisible: Bool
     /// Пробег с приборки, строкой — поле ввода. Пустая строка = не задан.
-    @State private var manualOdometer: String = ""
+    @State private var manualOdometer: String
     // Паспорт (0.6.4). Марка и модель — строки, а не идентификаторы каталога:
     // справочник заведомо неполон, и свободный ввод обязан оставаться
     // полноправным, а не запасным путём.
@@ -222,6 +222,7 @@ struct VehicleEditFormView: View {
             _electricConsumption = State(initialValue: "")
             _electricPrice = State(initialValue: "")
             _electricRange = State(initialValue: "")
+            _manualOdometer = State(initialValue: "")
         }
         _initialCity = State(initialValue: _city.wrappedValue)
         _initialHighway = State(initialValue: _highway.wrappedValue)
