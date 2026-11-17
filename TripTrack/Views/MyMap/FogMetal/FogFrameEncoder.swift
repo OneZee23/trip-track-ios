@@ -323,8 +323,10 @@ final class FogFrameEncoder {
         let mapPointsPerPoint = rect.width / Double(params.viewportPoints.width)
         let pad = (params.halfWidthPoints + params.featherPoints) * mapPointsPerPoint
         let needed = rect.insetBy(dx: -pad, dy: -pad)
+        let chunks = mesh.chunks(mapPointsPerPoint: mapPointsPerPoint,
+                                 halfWidthPoints: Double(params.halfWidthPoints))
 
-        for chunk in mesh.chunks where chunk.rect.intersects(needed) {
+        for chunk in chunks where chunk.rect.intersects(needed) {
             let dx = chunk.origin.x - rect.minX
             let dy = chunk.origin.y - rect.minY
             var base = Uniforms(
@@ -361,8 +363,10 @@ final class FogFrameEncoder {
         let pad = (params.halfWidthPoints * 1.3 + params.featherPoints) * mapPointsPerPoint
         let needed = rect.insetBy(dx: -pad, dy: -pad)
         let colour = Self.accentColour()
+        let chunks = mesh.chunks(mapPointsPerPoint: mapPointsPerPoint,
+                                 halfWidthPoints: Double(params.halfWidthPoints))
 
-        for chunk in mesh.chunks where chunk.rect.intersects(needed) {
+        for chunk in chunks where chunk.rect.intersects(needed) {
             let dx = chunk.origin.x - rect.minX
             let dy = chunk.origin.y - rect.minY
             var base = Uniforms(
