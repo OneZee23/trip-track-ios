@@ -92,6 +92,15 @@ struct PrivacySettingsView: View {
             await auth.refreshMe()
             probing = false
         }
+        // Флаги грузят и «Настройки», но сюда приходят и мимо них: разовая
+        // карточка кладёт в путь оба экрана сразу, и «Настройки» под этим
+        // экраном не появляются, пока к ним не вернулись. Без своей загрузки
+        // «Добавление в попутчики» оставалось бы серым. `load()` повторно
+        // сервер не спрашивает.
+        .task(id: auth.isSignedIn) {
+            guard auth.isSignedIn else { return }
+            await notifications.load()
+        }
     }
 
     // MARK: - Места, которые не видны другим

@@ -161,8 +161,12 @@ struct ProfileView: View {
     /// Флаги уведомлений для «Настроек» и «Приватности» — ОДИН экземпляр на
     /// оба экрана: «Уведомления» и «Добавление в попутчики» — два вида на один
     /// серверный пакет, и два загрузчика писали бы все пять флагов поверх
-    /// друг друга. Живёт здесь, потому что оба экрана — страницы этого стека.
-    @StateObject private var settingsNotifications = NotificationSwitches()
+    /// друг друга. Живёт здесь, потому что оба экрана — страницы этого стека,
+    /// и заводится заново на каждый вход в настройки (`openSettings`):
+    /// `load()` читает сервер один раз за жизнь экземпляра, и один экземпляр
+    /// на всю жизнь «Я» показывал бы флаги прошлого аккаунта и записывал бы
+    /// устаревшие поверх свежих. Лист до 0.9.6 заводил свой на каждое открытие.
+    @State private var settingsNotifications = NotificationSwitches()
     /// Presented here rather than from «Мой профиль» itself, for the same
     /// reason the three field editors are: one host owns every presentation
     /// this stack raises.
@@ -719,7 +723,7 @@ struct ProfileView: View {
             // Стек собирается первым кадром; путь, выставленный раньше,
             // SwiftUI молча теряет.
             try? await Task.sleep(for: .milliseconds(300))
-            if opensPrivacy { openPrivacySettings() } else { push(.settings) }
+            if opensPrivacy { openPrivacySettings() } else { openSettings() }
         }
 #endif
         .sheet(isPresented: $showNameEditor) {
@@ -893,8 +897,21 @@ struct ProfileView: View {
         if mePath.last == .settings {
             push(.settingsPage(.privacy))
         } else {
+            freshSettingsSession()
             mePath.append(contentsOf: [.settings, .settingsPage(.privacy)])
         }
+    }
+
+    private func openSettings() {
+        freshSettingsSession()
+        push(.settings)
+    }
+
+    /// Новый вход в настройки — новые флаги уведомлений. Пока настройки уже
+    /// лежат в пути, экземпляр не трогаем: на него смотрят открытые экраны.
+    private func freshSettingsSession() {
+        guard !mePath.contains(.settings) else { return }
+        settingsNotifications = NotificationSwitches()
     }
 
     private func vehicleDest(id: UUID, vehicleId: UUID, name: String?) -> some View {
@@ -1021,7 +1038,7 @@ struct ProfileView: View {
             onTapProfile: { push(.myProfile) },
             onTapLevel: { push(.levels) },
             onTapStats: { push(.stats) },
-            onTapSettings: { push(.settings) }
+            onTapSettings: { openSettings() }
         )
         .padding(.bottom, 12)
     }
