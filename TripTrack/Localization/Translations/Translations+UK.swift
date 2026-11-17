@@ -1758,7 +1758,7 @@ extension Translations {
         "profileShowcaseEmpty": "Закріпіть до трьох поїздок через «…» на екрані поїздки — їх першими побачать на вашій картці",
         "profileShowcaseElsewhere": "Ще {n} — закріплено на іншому пристрої",
         "profilePin": "Закріпити в профілі",
-        "profileUnpin": "Відкріпити з профілю",
+        "profileUnpin": "Відкріпити від профілю",
         "profileShowcaseLimit": "Уже закріплено три поїздки — відкріпіть одну",
     ]
 }

@@ -36,7 +36,7 @@ extension AppStrings {
         tr(lang, "profilePin", ru: "Закрепить в профиле", en: "Pin to profile")
     }
     static func profileUnpin(_ lang: LanguageManager.Language) -> String {
-        tr(lang, "profileUnpin", ru: "Открепить из профиля", en: "Unpin from profile")
+        tr(lang, "profileUnpin", ru: "Открепить от профиля", en: "Unpin from profile")
     }
     static func profileShowcaseLimit(_ lang: LanguageManager.Language) -> String {
         tr(lang, "profileShowcaseLimit", ru: "Уже закреплены три поездки — открепите одну", en: "Three trips are already pinned — unpin one")
