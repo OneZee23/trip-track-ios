@@ -235,29 +235,24 @@ struct JourneyDetailView: View {
                 // Своего режима эта ветка не касается вовсе.
                 authorRow
                 hero
-                    .background(alignment: .top) { scrollProbe }
+                    // `onGeometryChange`, а не предпочтение из `GeometryReader`:
+                    // внутри прокрутки оно приходит один раз и замирает — урок
+                    // `TripDetailView` (11 окт) и экрана места (17 нояб 2026).
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .named(Self.scrollSpace)).minY
+                    } action: { minY in
+                        // Квантуется ДО состояния: на полной точности каждый
+                        // пройденный пункт перерисовывает тело с MKMapView.
+                        let span = max(1, Self.heroHeight - 60)
+                        let raw = min(max(-minY / span, 0), 1)
+                        let stepped = (raw * 20).rounded() / 20
+                        if stepped != heroProgress { heroProgress = stepped }
+                    }
                 pageBody(colors)
             }
         }
         .coordinateSpace(name: Self.scrollSpace)
         .scrollIndicators(.hidden)
-        .onPreferenceChange(JourneyScrollOffsetKey.self) { minY in
-            // Квантуется ДО состояния: на полной точности каждый пройденный
-            // пункт перерисовывает тело, в котором живёт MKMapView.
-            let span = max(1, Self.heroHeight - 60)
-            let raw = min(max(-minY / span, 0), 1)
-            let stepped = (raw * 20).rounded() / 20
-            if stepped != heroProgress { heroProgress = stepped }
-        }
-    }
-
-    private var scrollProbe: some View {
-        GeometryReader { proxy in
-            Color.clear.preference(
-                key: JourneyScrollOffsetKey.self,
-                value: proxy.frame(in: .named(Self.scrollSpace)).minY
-            )
-        }
     }
 
     @ViewBuilder
@@ -1027,11 +1022,3 @@ struct JourneyDetailView: View {
     private static let scrollSpace = "journeyScroll"
 }
 
-/// Насколько уехал герой — своим ключом, а не общим с экраном поездки: два
-/// экрана в одном стеке навигации, и общий ключ однажды сложил бы их вместе.
-private struct JourneyScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}

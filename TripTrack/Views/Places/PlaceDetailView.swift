@@ -208,26 +208,26 @@ struct PlaceDetailView: View {
                 // жест скролла обязан ловиться на всём экране.
                 Color.clear
                     .frame(height: Self.mapHeight)
-                    .background(alignment: .top) { scrollProbe }
+                    // `onGeometryChange`, а не предпочтение из `GeometryReader`:
+                    // внутри прокрутки оно приходило один раз, с нулём, и шапка
+                    // так и не появлялась — имя места уезжало под часы, а
+                    // «Назад» и пилюля «10 проездов» лежали поверх текста
+                    // (телефон, iOS 27.2, 17 ноября 2026). Тот же урок, что у
+                    // `TripDetailView` 11 октября.
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .named(Self.scrollSpace)).minY
+                    } action: { minY in
+                        let span = max(1, Self.mapHeight - Self.headerHeight)
+                        let raw = min(max(-minY / span, 0), 1)
+                        let stepped = (raw * 20).rounded() / 20
+                        if stepped != headerProgress { headerProgress = stepped }
+                    }
                 sheet
                     .frame(minHeight: max(0, height - Self.mapHeight))
             }
         }
         .coordinateSpace(name: Self.scrollSpace)
         .scrollIndicators(.hidden)
-        .onPreferenceChange(PlaceScrollOffsetKey.self) { minY in
-            let span = max(1, Self.mapHeight - Self.headerHeight)
-            let raw = min(max(-minY / span, 0), 1)
-            let stepped = (raw * 20).rounded() / 20
-            if stepped != headerProgress { headerProgress = stepped }
-        }
-    }
-
-    private var scrollProbe: some View {
-        GeometryReader { proxy in
-            Color.clear.preference(key: PlaceScrollOffsetKey.self,
-                                   value: proxy.frame(in: .named(Self.scrollSpace)).minY)
-        }
     }
 
     private var sheet: some View {
@@ -621,7 +621,3 @@ struct PlaceDetailView: View {
     }
 }
 
-private struct PlaceScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
