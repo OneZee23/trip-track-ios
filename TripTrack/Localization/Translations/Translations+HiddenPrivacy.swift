@@ -14,14 +14,14 @@ extension Translations {
     static let hiddenPrivacyDE: [String: String] = [
         "privacyEdgesTitle": "Start und Ende der Fahrten", "hiddenQuestionWholeTrips": "Die ganze Route von {count} veröffentlichten Fahrten wird verborgen",
         "hiddenTitleHintStart": "Der Titel „{title}“ nennt den Startort. Titel ändern",
-        "hiddenHomeHint": "Anfang verbergen? Hier ist dein Zuhause",
+        "hiddenHomeHint": "Anfang verbergen? Hier ist Ihr Zuhause",
         "privacyPlacesSection": "Orte, die andere nicht sehen",
         "privacyEdgeNever": "Nicht verbergen", "privacyEdge200": "Hof, Parkplatz",
         "privacyEdge500": "Viertel, Stellplatz", "privacyEdge1000": "sicherer beim Campen",
         "privacyEdgeFootnote": "Gilt für alle Fahrten, sofern keine eigene Entfernung festgelegt ist.",
-        "filmingTitle": "Aufnahmemodus", "filmingSubtitle": "Verborgene Abschnitte sind auch auf deinen Bildschirmen nicht sichtbar",
+        "filmingTitle": "Aufnahmemodus", "filmingSubtitle": "Verborgene Abschnitte sind auch auf Ihren Bildschirmen nicht sichtbar",
         "filmingAutoTitle": "Bei Bildschirmaufnahme einschalten", "filmingAutoSubtitle": "Schaltet sich automatisch ein und aus",
-        "filmingFootnote": "Im Aufnahmemodus zeigen Karten und Orte keine verborgenen Strecken, dein Zuhause oder den blauen Standortpunkt. Bei der Aufzeichnung bleibt der Punkt sichtbar.",
+        "filmingFootnote": "Im Aufnahmemodus zeigen Karten und Orte keine verborgenen Strecken, Ihr Zuhause oder den blauen Standortpunkt. Bei der Aufzeichnung bleibt der Punkt sichtbar.",
         "routeHiddenByAuthor": "Die Route wurde vom Autor verborgen"
     ]
     static let hiddenPrivacyES: [String: String] = [
