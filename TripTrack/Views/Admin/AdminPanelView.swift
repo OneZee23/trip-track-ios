@@ -3,7 +3,7 @@ import SwiftUI
 /// «Админка» (0.9.0) — решение владельца 14 окт 2026: «смотреть и управлять
 /// внутренне, под своим аккаунтом», в приложении, «смотреть + флаги».
 ///
-/// Открывается листом из настроек, тем же способом, что «Приватность»
+/// Открывается страницей стека «Я» из «Настроек», как «Приватность»
 /// (`PrivacySettingsView`), и только у аккаунта с `is_admin`. Права решает
 /// СЕРВЕР на каждом запросе (`ADMIN_ONLY`); строка в настройках — лишь вход,
 /// а не защита.
@@ -16,13 +16,14 @@ struct AdminPanelView: View {
 
     @EnvironmentObject private var lang: LanguageManager
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let c = AppTheme.colors(for: scheme)
         let l = lang.language
         VStack(spacing: 0) {
-            navRow(c, l)
+            // Страница стека «Я» с 0.9.6, как сами «Настройки»: общая шапка,
+            // стрелка возвращает к настройкам.
+            CustomNavBar(title: AppStrings.adminPanelTitle(l))
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     if model.failed {
@@ -40,40 +41,15 @@ struct AdminPanelView: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.bottom, 26)
+                .padding(.bottom, CustomTabBar.clearanceAboveSafeArea)
             }
             .scrollIndicators(.hidden)
             .refreshable { await model.load() }
         }
         .background(c.bg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .toolbar(.hidden, for: .navigationBar)
         .task { await model.load() }
         .accessibilityIdentifier("admin_panel")
-    }
-
-    // MARK: - Шапка
-
-    private func navRow(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
-        HStack(alignment: .center) {
-            Text(AppStrings.adminPanelTitle(l))
-                .font(.inter(22, weight: .bold))
-                .foregroundStyle(c.text)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Button {
-                Haptics.tap()
-                dismiss()
-            } label: {
-                SheetCloseCircle()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(AppStrings.closeSheet(l))
-            .accessibilityIdentifier("admin_close")
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
     }
 
     private func failure(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {

@@ -14,14 +14,12 @@ import SwiftUI
 /// when they exist, which is why this is a screen with a card rather than a
 /// third picker sheet.
 ///
-/// Presented as a sheet FROM the settings sheet, exactly like `CloudSyncView`
-/// and `DebugLogsView` — a push would have to travel through ProfileView's
-/// `mePath`, which means closing the sheet and posting a notification, the very
-/// hack the «Страна» row was carrying and this pass removed.
+/// С 0.9.6 — страница стека «Я» (`MeDest.settingsPage(.appPreferences)`), как
+/// сами «Настройки», и собрана их строками (`SettingsRows.swift`): без плиток,
+/// название 16, значение справа.
 struct AppPreferencesView: View {
     @EnvironmentObject private var lang: LanguageManager
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dismiss) private var dismiss
 
     @ObservedObject private var settings = SettingsManager.shared
 
@@ -46,22 +44,19 @@ struct AppPreferencesView: View {
         let c = AppTheme.colors(for: scheme)
         let l = lang.language
 
-        VStack(spacing: 0) {
-            navRow(l)
-
-            ScrollView {
-                VStack(spacing: 4) {
-                    card(c, l)
-                    footnote(c, l)
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 26)
-            }
-            .scrollIndicators(.hidden)
+        ScrollView {
+            card(l)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, CustomTabBar.clearanceAboveSafeArea)
         }
+        .scrollIndicators(.hidden)
         .background(c.bg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            CustomNavBar(title: AppStrings.settingsAppPrefs(l))
+        }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("app_prefs_screen")
         .sheet(isPresented: $showUnitsPicker) {
             unitsPicker(l)
@@ -79,43 +74,6 @@ struct AppPreferencesView: View {
         }
     }
 
-    // MARK: - Chrome
-
-    /// The settings sheet's own header, to the point: title 22 heavy on the
-    /// leading side, a flat grey close disc on the trailing one. A nested sheet
-    /// that headed itself differently would read as a screen from another app.
-    private func navRow(_ l: LanguageManager.Language) -> some View {
-        HStack(alignment: .center) {
-            Text(AppStrings.settingsAppPrefs(l))
-                .font(.inter(22, weight: .bold))
-                .foregroundStyle(AppTheme.colors(for: scheme).text)
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
-            Button {
-                Haptics.tap()
-                dismiss()
-            } label: {
-                SheetCloseCircle()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(AppStrings.closeSheet(l))
-            .accessibilityIdentifier("app_prefs_close")
-        }
-        .padding(.horizontal, 18)
-        // The grabber UIKit draws over the sheet's top edge lands on the first
-        // ~10pt, so the row starts below it.
-        .padding(.top, 18)
-        .padding(.bottom, 12)
-    }
-
-    private func rowDivider(_ c: AppTheme.Colors) -> some View {
-        Rectangle()
-            .fill(c.borderBright)
-            .frame(height: 1)
-    }
-
     // MARK: - Card
 
     /// «км» / «миль» справа в строке — короткая подпись ТЕКУЩЕЙ единицы.
@@ -123,49 +81,40 @@ struct AppPreferencesView: View {
         AppStrings.unitDistanceShort(l, unit: units.distance, value: 100, fractionDigits: 0)
     }
 
-    private func card(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
-        let lng = l
-        return VStack(spacing: 0) {
-            SettingsIconRow(
-                icon: "ruler",
+    /// Подпись под карточкой — та же, что закрывает `SettingsOptionPicker`:
+    /// строка и лист, который она открывает, говорят одним голосом.
+    private func card(_ l: LanguageManager.Language) -> some View {
+        SettingsGroup(footnote: AppStrings.appPrefsFootnote(l)) {
+            SettingsRow(
                 title: AppStrings.settingsUnits(l),
                 action: { showUnitsPicker = true }
             ) {
-                SettingsRowValue(text: unitRowValue(lng))
+                SettingsValueText(text: unitRowValue(l))
             }
             .accessibilityIdentifier("settings_units")
 
-            rowDivider(c)
+            SettingsRowDivider()
 
-            SettingsIconRow(
-                icon: "speedometer",
+            SettingsRow(
                 title: AppStrings.settingsAvgSpeed(l),
                 action: { showAvgSpeedPicker = true }
             ) {
-                SettingsRowValue(text: settings.avgSpeedMode == .overall
-                                 ? AppStrings.avgSpeedOverall(l)
-                                 : AppStrings.avgSpeedMoving(l))
+                SettingsValueText(text: settings.avgSpeedMode == .overall
+                                  ? AppStrings.avgSpeedOverall(l)
+                                  : AppStrings.avgSpeedMoving(l))
             }
             .accessibilityIdentifier("settings_avg_speed")
 
-            // Цвет линии маршрута — косметика «Плюса». В витрине без платного
+            // Цвет линии маршрута — косметика PRO. В витрине без платного
             // строки нет вовсе (`PlusGate` → `.hidden`).
             if routeLineAccess != .hidden {
-                rowDivider(c)
+                SettingsRowDivider()
 
-                // Строка ведёт в ВИТРИНУ при любом состоянии подписки, и
-                // это разворот решения 0.8.0.
-                //
-                // Тогда заперто вело ПРЯМО в пейвол — чтобы не открывать лист
-                // поверх листа. Дизайн 0.8.4 запрещает такой ответ прямым
-                // текстом (принцип §1.4: «витрины не выбрасывают на пейвол»):
-                // премиальный цвет сначала ПРИМЕРЯЕТСЯ на его собственном
-                // маршруте, и только кнопка внизу предлагает купить. Двух
-                // презентаций подряд при этом всё равно не выходит — пейвол
-                // открывается ПОСЛЕ закрытия витрины, своим состоянием в
-                // `ProShowcaseHost`.
-                SettingsIconRow(
-                    icon: "scribble.variable",
+                // Строка ведёт в ВИТРИНУ при любом состоянии подписки
+                // (принцип 0.8.4 §1.4: «витрины не выбрасывают на пейвол»):
+                // премиальный цвет сначала примеряется на своём маршруте, и
+                // только кнопка внизу витрины предлагает купить.
+                SettingsRow(
                     title: AppStrings.settingsRouteLine(l),
                     action: { showcase = .routeLine }
                 ) {
@@ -173,28 +122,15 @@ struct AppPreferencesView: View {
                         if routeLineAccess == .locked {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(c.textTertiary)
+                                .foregroundStyle(AppTheme.colors(for: scheme).textTertiary)
+                                .accessibilityHidden(true)
                         }
-                        SettingsRowValue(text: routeLineRowValue(l))
+                        SettingsValueText(text: routeLineRowValue(l))
                     }
                 }
                 .accessibilityIdentifier("settings_route_line")
             }
         }
-        .surfaceCard(cornerRadius: 16)
-    }
-
-    /// Under the card, not inside it — the same 11.5 / tertiary caption
-    /// `SettingsOptionPicker` closes with, so the row and the sheet it opens
-    /// speak in one voice.
-    private func footnote(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
-        Text(AppStrings.appPrefsFootnote(l))
-            .font(.inter(11.5))
-            .foregroundStyle(c.textTertiary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
     }
 
     // MARK: - Pickers (Figma 1685:119)

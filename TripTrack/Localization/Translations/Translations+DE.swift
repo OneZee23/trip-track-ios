@@ -36,6 +36,12 @@ extension Translations {
         table["profileRoutineFew"] = "{n} wiederholte Fahrten"
         table["profileRoutineMany"] = "{n} wiederholte Fahrten"
         table["profileMoreTrips"] = "{n} weitere"
+        table["privacySummaryFilming"] = "Aufnahmemodus an"
+        table["privacySummaryHome"] = "Zuhause verborgen"
+        table["privacySummaryEdges"] = "Start und Ende verborgen"
+        table["privacySummaryProfileClosed"] = "Profil privat"
+        table["settingsGroupApp"] = "App"
+        table["settingsGroupAuthor"] = "Kontakt zum Autor"
         table.merge(Translations.hiddenPrivacyDE) { _, new in new }
         table.merge(Translations.hiddenPartsDE) { _, new in new }
         table.merge(Translations.hiddenLocksDE) { _, new in new }

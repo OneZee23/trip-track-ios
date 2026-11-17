@@ -49,8 +49,7 @@ struct CloudSyncView: View {
         let c = AppTheme.colors(for: scheme)
         let l = lang.language
 
-        NavigationStack {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 navRow(l: l)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -88,9 +87,9 @@ struct CloudSyncView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 4)
-                    .padding(.bottom, 96)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, CustomTabBar.clearanceAboveSafeArea)
                 }
                 .scrollIndicators(.hidden)
             }
@@ -179,31 +178,15 @@ struct CloudSyncView: View {
             .onReceive(NotificationCenter.default.publisher(for: .syncPullCompleted)) { _ in
                 refreshLastSynced()
             }
-        }
     }
 
     // MARK: - Nav row
 
-    /// The app's own bar, not a local copy of one.
-    ///
-    /// This row was hand-built from a 34pt `GarageCircleNavButton` — a fainter
-    /// shadow, a 15pt glyph and no 44pt hit area — under a 16pt title, inset
-    /// 2pt from the top. On a sheet, whose top edge is a hard rounded boundary
-    /// with UIKit's grabber over the first 10pt, those 2pt glued the chevron
-    /// into the corner. `CustomNavBar` already solves that (20pt of grabber
-    /// clearance, 20pt horizontal so the controls clear the curved glass) and
-    /// carries the `NavCircleIcon` control every other sheet in the app uses.
-    ///
-    /// Still a sheet root, so the chevron still means «close»: `NavBackButton`
-    /// dismisses, and at the root of this stack there is nothing to pop, so
-    /// the dismissal reaches the sheet (GarageView fork precedent). The title
-    /// stays optically centred by the bar's own ZStack — no phantom trailing
-    /// square needed to balance it.
+    /// Общая шапка приложения. С 0.9.6 экран — страница стека «Я»
+    /// (`MeDest.settingsPage(.accountSync)`), а не лист поверх листа
+    /// «Настроек»: стрелка значит «назад к настройкам», как у гаража.
     private func navRow(l: LanguageManager.Language) -> some View {
         CustomNavBar(title: AppStrings.accountSyncTitle(l))
-            // Presented as a sheet from the settings sheet — the bar has to
-            // know, so it clears the grabber.
-            .environment(\.navBarInSheet, true)
     }
 
     // MARK: - Section label rhythm
@@ -261,7 +244,6 @@ struct CloudSyncView: View {
     private func syncCard(c: AppTheme.Colors, l: LanguageManager.Language) -> some View {
         VStack(spacing: 0) {
             AccountSettingsRow(
-                icon: "globe",
                 title: AppStrings.cloudSyncTitle(l),
                 subtitle: cloudSyncSubtitle(l),
                 showsDivider: true
@@ -277,25 +259,23 @@ struct CloudSyncView: View {
                 showSyncSheet = true
             } label: {
                 AccountSettingsRow(
-                    icon: "point.topleft.down.curvedto.point.bottomright.up",
                     title: AppStrings.syncPerItemStatus(l)
                 ) {
                     HStack(spacing: 6) {
                         Text(aggregateStatusValue(l))
-                            .font(.inter(13))
+                            .font(.interScaled(15))
                             .foregroundStyle(c.textSecondary)
                             .monospacedDigit()
                             .lineLimit(1)
                             .layoutPriority(1)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(c.textTertiary)
+                        SettingsRowChevron()
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SettingsRowButtonStyle())
             .accessibilityIdentifier("sync_status_row")
         }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .surfaceCard(cornerRadius: 16)
         .animation(.easeInOut(duration: 0.2), value: syncQueue.isSyncing)
         .animation(.easeInOut(duration: 0.2), value: syncQueue.pendingCount)
@@ -436,7 +416,6 @@ struct CloudSyncView: View {
             // semantics, feed filtering is deliberately NOT extended here.
             if auth.isPublicProfile != nil {
                 AccountSettingsRow(
-                    icon: "lock.fill",
                     title: AppStrings.publicProfileTitle(l),
                     subtitle: AppStrings.publicProfileSubtitle(l),
                     showsDivider: true
@@ -453,25 +432,23 @@ struct CloudSyncView: View {
                 showBlockedList = true
             } label: {
                 AccountSettingsRow(
-                    icon: "nosign",
                     title: AppStrings.blockedUsersShort(l)
                 ) {
                     HStack(spacing: 6) {
                         if let count = blockedCount {
                             Text("\(count)")
-                                .font(.inter(13))
+                                .font(.interScaled(15))
                                 .foregroundStyle(c.textSecondary)
                                 .monospacedDigit()
                         }
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(c.textTertiary)
+                        SettingsRowChevron()
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SettingsRowButtonStyle())
             .accessibilityIdentifier("privacy_blocked_row")
         }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .surfaceCard(cornerRadius: 16)
     }
 
@@ -506,7 +483,6 @@ struct CloudSyncView: View {
                 showSignOutAlert = true
             } label: {
                 AccountSettingsRow(
-                    icon: "arrow.down.to.line",  // "saved to device" metaphor
                     title: AppStrings.signOut(l),
                     subtitle: AppStrings.signOutSubtitle(l),
                     showsDivider: true
@@ -514,7 +490,7 @@ struct CloudSyncView: View {
                     EmptyView()
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SettingsRowButtonStyle())
             .accessibilityIdentifier("account_signout_row")
 
             Button {
@@ -522,8 +498,6 @@ struct CloudSyncView: View {
                 showWipeServerConfirm = true
             } label: {
                 AccountSettingsRow(
-                    icon: "exclamationmark.triangle",
-                    iconColor: AppTheme.red,
                     title: isWipingServer
                         ? AppStrings.clearServerInProgress(l)
                         : AppStrings.clearServerTitle(l),
@@ -537,7 +511,7 @@ struct CloudSyncView: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SettingsRowButtonStyle())
             .disabled(isWipingServer)
             .accessibilityIdentifier("account_clear_server_row")
 
@@ -553,8 +527,6 @@ struct CloudSyncView: View {
                 showDeleteAccountConfirm = true
             } label: {
                 AccountSettingsRow(
-                    icon: "nosign",
-                    iconColor: AppTheme.red,
                     title: AppStrings.deleteAccountTitle(l),
                     titleColor: AppTheme.red,
                     subtitle: AppStrings.deleteAccountSubtitle(l)
@@ -566,10 +538,11 @@ struct CloudSyncView: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SettingsRowButtonStyle())
             .disabled(isDeletingAccount)
             .accessibilityIdentifier("account_delete_row")
         }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .surfaceCard(cornerRadius: 16)
     }
 

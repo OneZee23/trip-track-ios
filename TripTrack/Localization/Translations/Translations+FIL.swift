@@ -36,6 +36,12 @@ extension Translations {
         table["profileRoutineFew"] = "{n} paulit-ulit na biyahe"
         table["profileRoutineMany"] = "{n} paulit-ulit na biyahe"
         table["profileMoreTrips"] = "{n} pa"
+        table["privacySummaryFilming"] = "Naka-on ang mode ng pagkuha"
+        table["privacySummaryHome"] = "Nakatago ang bahay"
+        table["privacySummaryEdges"] = "Nakatago ang simula at dulo"
+        table["privacySummaryProfileClosed"] = "Pribado ang profile"
+        table["settingsGroupApp"] = "App"
+        table["settingsGroupAuthor"] = "Makipag-ugnayan sa may-akda"
         table.merge(Translations.hiddenPrivacyFIL) { _, new in new }
         table.merge(Translations.hiddenPartsFIL) { _, new in new }
         table.merge(Translations.hiddenLocksFIL) { _, new in new }

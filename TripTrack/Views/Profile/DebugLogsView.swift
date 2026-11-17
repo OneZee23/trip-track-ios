@@ -2,9 +2,8 @@ import SwiftUI
 import OSLog
 
 /// «Журнал» (Figma 0.6.0 frame 3) — on-screen log journal + export CTA.
-/// Entry point unchanged: the ProfileView «Отправить логи» dev row presents
-/// this as a sheet (the journal is not drawn on the account frame — it stays
-/// a hidden/dev surface).
+/// Открывается строкой «Отправить логи» в «Настройках» — с 0.9.6 обычной
+/// страницей стека «Я» (`MeDest.settingsPage(.logs)`), а не листом.
 struct DebugLogsView: View {
     @EnvironmentObject private var lang: LanguageManager
     @Environment(\.colorScheme) private var scheme
@@ -44,7 +43,7 @@ struct DebugLogsView: View {
             ScrollView {
                 journalCard(c: c, l: l)
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 96)
+                    .padding(.bottom, CustomTabBar.clearanceAboveSafeArea)
             }
             .scrollIndicators(.hidden)
         }
@@ -84,8 +83,7 @@ struct DebugLogsView: View {
     /// carries the grabber clearance, the `NavCircleIcon` controls with their
     /// 44pt hit areas and the `NavBarKiller`.
     ///
-    /// Sheet root — the built-in back button dismisses, which here closes the
-    /// journal, exactly as the old chevron did (GarageView precedent).
+    /// Страница стека «Я»: стрелка шапки возвращает к «Настройкам».
     private func navRow(l: LanguageManager.Language) -> some View {
         CustomNavBar(title: AppStrings.logsJournalTitle(l)) {
             Button {
@@ -105,9 +103,6 @@ struct DebugLogsView: View {
             .accessibilityLabel(AppStrings.logsSendCTA(l))
             .accessibilityIdentifier("logs_export_nav")
         }
-        // Presented as a sheet from the settings dev row — the bar needs to
-        // know so it clears the sheet edge instead of the status bar.
-        .environment(\.navBarInSheet, true)
     }
 
     // MARK: - Journal card

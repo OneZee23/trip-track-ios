@@ -13,7 +13,7 @@ struct NotificationsInboxView: View {
     @ObservedObject private var companionsStore = CompanionsStore.shared
     @EnvironmentObject private var lang: LanguageManager
     @EnvironmentObject private var mapVM: MapViewModel
-    /// Injected by both presenters (FeedView, ProfileSettingsSheet) — needed
+    /// Injected by its presenter (FeedView) — needed
     /// to re-apply the in-app theme override on the nested prefs sheet.
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
@@ -84,8 +84,7 @@ struct NotificationsInboxView: View {
                         .presentationDragIndicator(.visible)
                         // Nested sheets are separate presentations — the
                         // override on the inbox sheet itself doesn't reach
-                        // this one (same rationale as ProfileSettingsSheet's
-                        // prefs presentation).
+                        // this one.
                 }
                 .navigationDestination(for: ProfilePreviewDest.self) { dest in
                     switch dest {

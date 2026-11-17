@@ -49,8 +49,9 @@ struct NotificationSwitchesUpdate: Encodable {
 /// why this class publishes it. It reads all five either way, so the master can
 /// be derived and the untouched ones written back unchanged.
 ///
-/// ONE instance per settings tree: `ProfileSettingsSheet` owns it and hands the
-/// same object to `PrivacySettingsView`. Two instances would each load, each
+/// ONE instance per settings tree: `ProfileView` owns it and hands the same
+/// object to `SettingsScreen` and `PrivacySettingsView`, both pages of the «Я»
+/// stack since 0.9.6. Two instances would each load, each
 /// write all five flags, and the second save would post a stale copy of
 /// whatever the first one changed.
 @MainActor

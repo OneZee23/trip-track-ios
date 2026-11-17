@@ -5071,6 +5071,27 @@ enum AppStrings {
     static func privacyRowSub(_ lang: LanguageManager.Language) -> String {
         tr(lang, "privacyRowSub", ru: "кто вас видит", en: "who can see you")
     }
+    /// Подпись строки «Приватность» с 0.9.6 — что сейчас скрыто, по одному
+    /// факту на строку, через « · ». Ни одного факта — прежнее «Кто вас видит».
+    static func privacySummaryFilming(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "privacySummaryFilming", ru: "Режим съёмки включён", en: "Filming mode on")
+    }
+    static func privacySummaryHome(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "privacySummaryHome", ru: "Дом скрыт", en: "Home hidden")
+    }
+    static func privacySummaryEdges(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "privacySummaryEdges", ru: "Начало и конец скрыты", en: "Start and end hidden")
+    }
+    static func privacySummaryProfileClosed(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "privacySummaryProfileClosed", ru: "Профиль закрыт", en: "Profile private")
+    }
+    /// Заголовки групп экрана «Настройки» (0.9.6), как «Черновики» на «Я».
+    static func settingsGroupApp(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "settingsGroupApp", ru: "Приложение", en: "App")
+    }
+    static func settingsGroupAuthor(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "settingsGroupAuthor", ru: "Связь с автором", en: "Contact the author")
+    }
     /// Tighter than `settingsHintPublicProfile`, which stays as the «?» body:
     /// a subtitle has one line to say what the switch does.
     static func privacyPublicProfileSub(_ lang: LanguageManager.Language) -> String {

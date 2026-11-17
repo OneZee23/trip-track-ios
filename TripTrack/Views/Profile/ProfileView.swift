@@ -138,6 +138,12 @@ struct ProfileView: View {
         case clubs
         case clubsCatalog
         case club(Club)
+        /// «Настройки» и экраны внутри них (0.9.6) — обычные страницы этого
+        /// стека, как гараж и черновики. Лист поверх «Я» и листы поверх листа
+        /// владелец назвал выбивающимися из общего дизайна (17 ноя 2026,
+        /// вариант B эскизов); теперь «назад» здесь то же, что везде в «Я».
+        case settings
+        case settingsPage(SettingsScreen.Destination)
     }
 
     /// How История draws its trips — canon 580:122 (list) / 755:119 (grid).
@@ -152,9 +158,11 @@ struct ProfileView: View {
     /// инициализаторе значение означало бы, что гость, вошедший в этой же
     /// сессии, узнает о новой видимости только после перезапуска.
     @State private var showsVisibilityNotice = false
-    @State private var showSettings = false
-    /// Разовая карточка ведёт прямо в «Приватность», а не в общий список.
-    @State private var opensPrivacyFromNotice = false
+    /// Флаги уведомлений для «Настроек» и «Приватности» — ОДИН экземпляр на
+    /// оба экрана: «Уведомления» и «Добавление в попутчики» — два вида на один
+    /// серверный пакет, и два загрузчика писали бы все пять флагов поверх
+    /// друг друга. Живёт здесь, потому что оба экрана — страницы этого стека.
+    @StateObject private var settingsNotifications = NotificationSwitches()
     /// Presented here rather than from «Мой профиль» itself, for the same
     /// reason the three field editors are: one host owns every presentation
     /// this stack raises.
@@ -609,6 +617,10 @@ struct ProfileView: View {
                         viewModel: TripsViewModel(tripManager: mapVM.tripManager),
                         social: trip
                     )
+                case .settings:
+                    settingsDest()
+                case .settingsPage(let page):
+                    settingsPage(page)
                 }
             }
         }
@@ -688,38 +700,28 @@ struct ProfileView: View {
         .task { await primeVisibilityState() }
         .onReceive(NotificationCenter.default.publisher(for: .openOwnProfilePreview)) { _ in
             guard let accountId = TokenStore.shared.accountId else { return }
-            showSettings = false
-            // Пауза на закрытие листа: push под ещё не уехавшим листом
-            // выполняется, но остаётся невидимым. `Task`, а не
-            // `DispatchQueue.main.asyncAfter` — правило дома.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(350))
-                push(.publicProfile(accountId, nil))
-            }
+            // «Приватность» — страница этого же стека (0.9.6): превью ложится
+            // поверх неё, и «назад» возвращает к тумблерам, которые проверяли.
+            push(.publicProfile(accountId, nil))
         }
     }
 
     private var stage: some View {
         stageRoutingWatchers
         .onReceive(NotificationCenter.default.publisher(for: .openPrivacySettings)) { _ in
-            opensPrivacyFromNotice = true
-            showSettings = true
+            openPrivacySettings()
         }
 #if DEBUG
         .task {
-            guard ProcessInfo.processInfo.arguments.contains("-open-privacy-settings") else { return }
-            opensPrivacyFromNotice = true
-            showSettings = true
+            let arguments = ProcessInfo.processInfo.arguments
+            let opensPrivacy = arguments.contains("-open-privacy-settings")
+            guard opensPrivacy || arguments.contains("-open-settings") else { return }
+            // Стек собирается первым кадром; путь, выставленный раньше,
+            // SwiftUI молча теряет.
+            try? await Task.sleep(for: .milliseconds(300))
+            if opensPrivacy { openPrivacySettings() } else { push(.settings) }
         }
 #endif
-        // Одноразовый флаг: без сброса КАЖДОЕ следующее открытие настроек до
-        // конца сессии само прыгало бы в «Приватность».
-        .sheet(isPresented: $showSettings, onDismiss: { opensPrivacyFromNotice = false }) {
-            ProfileSettingsSheet(opensPrivacy: opensPrivacyFromNotice)
-                .environmentObject(lang)
-                .environment(\.navBarInSheet, true)
-                .environmentObject(themeManager)
-        }
         .sheet(isPresented: $showNameEditor) {
             NameEditorSheet(
                 initialName: auth.userName ?? "",
@@ -859,6 +861,42 @@ struct ProfileView: View {
         DraftsListView { push(.trip($0)) }
     }
 
+    // MARK: - Настройки (0.9.6)
+
+    private func settingsDest() -> some View {
+        SettingsScreen(notifications: settingsNotifications) { page in
+            push(.settingsPage(page))
+        }
+    }
+
+    @ViewBuilder
+    private func settingsPage(_ page: SettingsScreen.Destination) -> some View {
+        switch page {
+        case .privacy:
+            PrivacySettingsView(notifications: settingsNotifications)
+        case .accountSync:
+            CloudSyncView()
+        case .appPreferences:
+            AppPreferencesView()
+        case .logs:
+            DebugLogsView()
+        case .adminPanel:
+            AdminPanelView()
+        }
+    }
+
+    /// Разовая карточка «Настроить», `.openPrivacySettings` и отладочный флаг
+    /// ведут прямо в «Приватность». Под ней в пути лежат «Настройки», так что
+    /// «назад» приводит туда же, куда при обычном входе через шестерёнку.
+    private func openPrivacySettings() {
+        if mePath.last == .settingsPage(.privacy) { return }
+        if mePath.last == .settings {
+            push(.settingsPage(.privacy))
+        } else {
+            mePath.append(contentsOf: [.settings, .settingsPage(.privacy)])
+        }
+    }
+
     private func vehicleDest(id: UUID, vehicleId: UUID, name: String?) -> some View {
         PublicVehicleView(accountId: id, vehicleId: vehicleId, ownerName: name)
             .hideAppTabBar()
@@ -878,7 +916,7 @@ struct ProfileView: View {
         case .publicLevels(let id, let name, let level, let xp): return .publicLevels(id, name, level: level, xp: xp)
         case .drafts, .garage, .stats, .myProfile, .levels, .country, .achievements,
              .achievement, .trip, .journey, .companionTrip,
-             .clubs, .clubsCatalog, .club:
+             .clubs, .clubsCatalog, .club, .settings, .settingsPage:
             return nil
         }
     }
@@ -983,7 +1021,7 @@ struct ProfileView: View {
             onTapProfile: { push(.myProfile) },
             onTapLevel: { push(.levels) },
             onTapStats: { push(.stats) },
-            onTapSettings: { showSettings = true }
+            onTapSettings: { push(.settings) }
         )
         .padding(.bottom, 12)
     }
@@ -1749,8 +1787,7 @@ struct ProfileView: View {
                     // замыкание `.sheet` читает его в момент презентации, и
                     // выставленный в той же транзакции он мог приехать туда
                     // ещё false — лист открывался бы без перехода в приватность.
-                    opensPrivacyFromNotice = true
-                    Task { @MainActor in showSettings = true }
+                    openPrivacySettings()
                 } label: {
                     Text(AppStrings.visibilityNoticeConfigure(l))
                         .font(.inter(13, weight: .bold))

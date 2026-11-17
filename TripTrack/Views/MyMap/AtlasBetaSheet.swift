@@ -4,7 +4,7 @@ import SwiftUI
 /// `RiddleHintCardModel` по соседству.
 ///
 /// Кнопка «Написать» ведёт по ТОЙ ЖЕ почте, что строка «Написать автору» в
-/// профиле (`ProfileSettingsSheet.authorEmail`), а не заводит вторую —
+/// профиле (`SettingsScreen.authorEmail`), а не заводит вторую —
 /// один ящик, одно место, которое о нём знает. `feedbackURL` — опциональный,
 /// а не готовый `URL`: если маршрут когда-нибудь пропадёт (пустой адрес),
 /// карточка сама падает на один только «Понятно», и тест проверяет обе ветки
@@ -19,7 +19,7 @@ struct AtlasBetaSheetModel {
     enum Subject { case atlas, places }
 
     static func make(_ subject: Subject = .atlas,
-                     feedbackAddress: String? = ProfileSettingsSheet.authorEmail) -> AtlasBetaSheetModel {
+                     feedbackAddress: String? = SettingsScreen.authorEmail) -> AtlasBetaSheetModel {
         guard let feedbackAddress, !feedbackAddress.isEmpty,
               let url = URL(string: "mailto:\(feedbackAddress)")
         else {

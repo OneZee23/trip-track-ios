@@ -17,13 +17,12 @@ struct AccountSectionLabel: View {
 
 // MARK: - Settings Row
 
-/// Figma settings row: px14 py13, 17pt icon in a fixed 22pt slot (keeps
-/// titles aligned across rows with different glyph widths), 15-medium title,
-/// wrapping 11.5-regular subtitle, arbitrary trailing content (Toggle /
-/// value+chevron / none), optional full-bleed 1px bottom divider.
+/// Строка экрана «Аккаунт и синхронизация» — той же меры, что строки
+/// «Настроек» (`SettingsRow`): название 16, подпись 13, поля 16 и 12, без
+/// значка (0.9.6, решение владельца: у строк настроек значков нет). Своим
+/// типом осталась ради кнопок экрана, которые оборачивают строку целиком и
+/// красят название в красный у необратимых действий.
 struct AccountSettingsRow<Trailing: View>: View {
-    let icon: String
-    var iconColor: Color?
     let title: String
     var titleColor: Color?
     var subtitle: String?
@@ -36,19 +35,15 @@ struct AccountSettingsRow<Trailing: View>: View {
         let c = AppTheme.colors(for: scheme)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 17))
-                    .foregroundStyle(iconColor ?? c.textSecondary)
-                    .frame(width: 22, alignment: .center)
-
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.inter(15, weight: .medium))
+                        .font(.interScaled(16, weight: .medium))
                         .foregroundStyle(titleColor ?? c.text)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.inter(11.5))
-                            .foregroundStyle(c.textTertiary)
+                            .font(.interScaled(13))
+                            .foregroundStyle(c.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -56,15 +51,13 @@ struct AccountSettingsRow<Trailing: View>: View {
 
                 trailing()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
+            .padding(.horizontal, SettingsRowMetrics.inset)
+            .padding(.vertical, 12)
+            .frame(minHeight: SettingsRowMetrics.minHeight)
+            .contentShape(Rectangle())
 
             if showsDivider {
-                // The divider was inset 48pt to the text column, so it stopped
-                // short of the card's left edge — canon is full-bleed (x=0, w=332).
-                Rectangle()
-                    .fill(c.border)
-                    .frame(height: 1)
+                SettingsRowDivider()
             }
         }
     }

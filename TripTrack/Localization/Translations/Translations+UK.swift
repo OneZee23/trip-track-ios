@@ -36,6 +36,12 @@ extension Translations {
         table["profileRoutineFew"] = "{n} повторювані поїздки"
         table["profileRoutineMany"] = "{n} повторюваних поїздок"
         table["profileMoreTrips"] = "Ще {n}"
+        table["privacySummaryFilming"] = "Режим зйомки ввімкнено"
+        table["privacySummaryHome"] = "Дім приховано"
+        table["privacySummaryEdges"] = "Початок і кінець приховано"
+        table["privacySummaryProfileClosed"] = "Профіль закрито"
+        table["settingsGroupApp"] = "Застосунок"
+        table["settingsGroupAuthor"] = "Зв'язок з автором"
         table.merge(Translations.hiddenPrivacyUK) { _, new in new }
         table.merge(Translations.hiddenPartsUK) { _, new in new }
         table.merge(Translations.hiddenLocksUK) { _, new in new }

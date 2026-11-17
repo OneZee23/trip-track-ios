@@ -36,6 +36,12 @@ extension Translations {
         table["profileRoutineFew"] = "{n} viajes repetidos"
         table["profileRoutineMany"] = "{n} viajes repetidos"
         table["profileMoreTrips"] = "{n} más"
+        table["privacySummaryFilming"] = "Modo de grabación activado"
+        table["privacySummaryHome"] = "Casa oculta"
+        table["privacySummaryEdges"] = "Inicio y final ocultos"
+        table["privacySummaryProfileClosed"] = "Perfil privado"
+        table["settingsGroupApp"] = "Aplicación"
+        table["settingsGroupAuthor"] = "Contacto con el autor"
         table.merge(Translations.hiddenPrivacyES) { _, new in new }
         table.merge(Translations.hiddenPartsES) { _, new in new }
         table.merge(Translations.hiddenLocksES) { _, new in new }

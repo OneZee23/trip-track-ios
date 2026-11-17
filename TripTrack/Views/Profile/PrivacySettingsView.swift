@@ -1,44 +1,40 @@
 import SwiftUI
 
-/// «Приватность» — who can see you, one level down from Настройки.
+/// «Приватность» — кто вас видит, экраном ниже «Настроек».
 ///
-/// The three switches used to be the first thing the settings sheet showed:
-/// «Публичный профиль», «Поездки на глобальной карте» and «Добавление в
-/// попутчики», each with a «?» bubble, stacked above everything a person opens
-/// Настройки for. They are decided once and then left alone for months, and
-/// three switches in a row read as a form to fill in rather than as an answer
-/// to a question. Re-homed behind one row, the way «Единицы и формат» was.
+/// С 0.9.6 — обычная страница стека «Я» (`MeDest.settingsPage(.privacy)`), а
+/// не лист поверх листа «Настроек», и собрана теми же группами и строками,
+/// что сами «Настройки» (`SettingsRows.swift`): заголовок над карточкой,
+/// название 16, подпись 13, системный переключатель, плиток со значками нет.
+/// Решение владельца 17 ноября 2026, вариант B эскизов.
 ///
-/// The subtitle replaces the «?»: with the whole screen to itself each switch
-/// can simply say what it does, instead of hiding it behind a bubble that has
-/// to be tapped, read, and dismissed. `settingsHint*` copy stays in AppStrings
-/// — CloudSyncView still draws its own copy of the profile toggle.
-///
-/// Presented as a sheet FROM the settings sheet, exactly like
-/// `AppPreferencesView` — see that file for why a push is not an option here.
+/// Тумблеры видимости когда-то стояли первыми в самих настройках и читались
+/// анкетой; здесь у каждого есть место сказать подписью, что он делает, вместо
+/// «?»-пузыря.
 struct PrivacySettingsView: View {
-    /// Owned by `ProfileSettingsSheet` and passed in: the companion switch and
-    /// the «Уведомления» master are two views onto ONE server payload, and two
-    /// loaders would each write all five flags over each other's changes.
+    /// Принадлежит `ProfileView` и приходит сюда тем же экземпляром, что в
+    /// «Настройки»: «Добавление в попутчики» здесь и «Уведомления» там — два
+    /// вида на ОДИН серверный пакет, и два загрузчика писали бы все пять
+    /// флагов поверх друг друга.
     @ObservedObject var notifications: NotificationSwitches
 
     @EnvironmentObject private var lang: LanguageManager
     @Environment(\.colorScheme) private var scheme
     @Environment(\.distanceUnit) private var distanceUnit
-    @Environment(\.dismiss) private var dismiss
 
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var auth = AuthService.shared
     @ObservedObject private var plus = PlusAccess.shared
     @ObservedObject private var usage = ProductAnalytics.shared
+    @ObservedObject private var home = HomeManager.shared
 
     /// Optimistic value for «Публичный профиль» while the server write is in
     /// flight; nil = mirror `auth.isPublicProfile`.
     @State private var publicProfileDraft: Bool?
-    /// True while /auth/me is in flight — the row draws inert rather than
-    /// absent for that moment. See the F2 note on the row itself.
     @State private var visibilityDrafts: [ProfileVisibilityBlock: Bool] = [:]
     @State private var visibilityGenerations: [ProfileVisibilityBlock: Int] = [:]
+    /// True while /auth/me is in flight — the row draws inert rather than
+    /// absent for that moment.
     @State private var probing = false
     @State private var privacySettings = PrivacySettings.load()
     @State private var showEdgePicker = false
@@ -48,52 +44,26 @@ struct PrivacySettingsView: View {
         let c = AppTheme.colors(for: scheme)
         let l = lang.language
 
-        VStack(spacing: 0) {
-            navRow(l)
-
-            ScrollView {
-                // 12 между карточками: с `spacing: 0` карточка «Режим съёмки»
-                // упиралась в «Публичный профиль», а подпись — в карточку
-                // «Помогать улучшать».
-                VStack(spacing: 12) {
-                    localPrivacyCard(c, l)
-                    if auth.isSignedIn {
-                        VStack(spacing: 0) {
-                            card(c, l)
-                            footnote(c, l)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(AppStrings.usageTitle(l), isOn: Binding(
-                            get: { usage.enabled },
-                            set: { enabled in
-                                usage.setEnabled(enabled, hadTrips: enabled &&
-                                    CoreDataTripRepository(persistenceController: .shared).fetchTripCount() > 0)
-                            }
-                        ))
-                        .font(.inter(14.5, weight: .semibold))
-                        .tint(AppTheme.accent)
-                        .accessibilityIdentifier("settings_usage_analytics")
-                        Text(AppStrings.usageDetail(l))
-                            .font(.inter(12))
-                            .foregroundStyle(c.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(14)
-                    .surfaceCard(cornerRadius: 16)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                placesGroup(l)
+                filmingGroup(l)
+                if auth.isSignedIn {
+                    audienceGroup(l)
+                    visibilityGroup(l)
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 24)
+                usageGroup(l)
             }
-            .scrollIndicators(.hidden)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, CustomTabBar.clearanceAboveSafeArea)
         }
+        .scrollIndicators(.hidden)
         .background(c.bg)
-        // Полная высота сразу. Экран давно не «три переключателя»: места, начало
-        // и конец, режим съёмки, публичный профиль и счётчики в половину не
-        // помещаются, а с iOS 26 половинный лист висит над нижним краем, и
-        // сквозь зазор читалась подпись OpenStreetMap из «Настроек».
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            CustomNavBar(title: AppStrings.privacyTitle(l))
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("privacy_screen")
         .sheet(isPresented: $showEdgePicker) {
@@ -115,10 +85,8 @@ struct PrivacySettingsView: View {
             HomeSheet().environmentObject(lang)
         }
         .task {
-            // The one caller of /auth/me on this path. Before this screen
-            // existed the switch was drawn only if some OTHER screen had
-            // already asked (F2), so it materialised in the settings card on
-            // the way back from «Аккаунт и синхронизация».
+            // The one caller of /auth/me on this path: the profile switch is
+            // drawn only after a real answer (F2).
             guard auth.isSignedIn else { return }
             probing = true
             await auth.refreshMe()
@@ -126,122 +94,40 @@ struct PrivacySettingsView: View {
         }
     }
 
-    // MARK: - Chrome
+    // MARK: - Места, которые не видны другим
 
-    private func navRow(_ l: LanguageManager.Language) -> some View {
-        HStack(alignment: .center) {
-            Text(AppStrings.privacyTitle(l))
-                .font(.inter(22, weight: .bold))
-                .foregroundStyle(AppTheme.colors(for: scheme).text)
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
-            Button {
-                Haptics.tap()
-                dismiss()
-            } label: {
-                SheetCloseCircle()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(AppStrings.closeSheet(l))
-            .accessibilityIdentifier("privacy_close")
-        }
-        .padding(.horizontal, 18)
-        // The grabber UIKit draws over the sheet's top edge lands on the first
-        // ~10pt, so the row starts below it.
-        .padding(.top, 18)
-        .padding(.bottom, 12)
-    }
-
-    // MARK: - Card
-
-    private func localPrivacyCard(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                ProfileSectionLabel(text: AppStrings.privacyPlacesSection(l))
-                Button {
-                    Haptics.tap()
-                    showHomeSettings = true
-                } label: {
-                    HStack {
-                        Text(AppStrings.homeSheetTitle(l)).font(.inter(14, weight: .semibold)).foregroundStyle(c.text)
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(c.textTertiary)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(PressableCardStyle())
-                .accessibilityIdentifier("privacy_home_row")
-                rowDivider(c)
-                Button {
-                    Haptics.tap()
-                    showEdgePicker = true
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(AppStrings.privacyEdgesTitle(l))
-                                .font(.inter(14, weight: .semibold))
-                                .foregroundStyle(c.text)
-                            Text(edgeValue(l))
-                                .font(.inter(12))
-                                .foregroundStyle(c.textSecondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(c.textTertiary)
+    private func placesGroup(_ l: LanguageManager.Language) -> some View {
+        SettingsGroup(
+            title: AppStrings.privacyPlacesSection(l),
+            footnote: AppStrings.hiddenPrivacyIntro(l)
+        ) {
+            // Дом открывает свой лист с картой — это переход, поэтому стрелка.
+            // Справа — радиус, только пока зона действительно режет треки.
+            SettingsRow(
+                title: AppStrings.homeSheetTitle(l),
+                action: { showHomeSettings = true }
+            ) {
+                HStack(spacing: 6) {
+                    if let zone = home.settings.activeZone {
+                        SettingsValueText(
+                            text: Measure.radius(metres: zone.radius, unit: distanceUnit, lang: l))
                     }
-                    .contentShape(Rectangle())
+                    SettingsRowChevron()
                 }
-                .buttonStyle(PressableCardStyle())
-                .accessibilityIdentifier("privacy_trip_edges")
-                Text(AppStrings.hiddenPrivacyIntro(l))
-                    .font(.inter(11.5))
-                    .foregroundStyle(c.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16)
+            .accessibilityIdentifier("privacy_home_row")
 
-            rowDivider(c)
+            SettingsRowDivider()
 
-            VStack(alignment: .leading, spacing: 0) {
-                ProfileSectionLabel(text: AppStrings.filmingTitle(l))
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 8)
-                PrivacyToggleRow(
-                    icon: "record.circle",
-                    tint: AppTheme.red,
-                    title: AppStrings.filmingTitle(l),
-                    subtitle: AppStrings.filmingSubtitle(l),
-                    isOn: Binding(
-                        get: { privacySettings.filmingManual },
-                        set: { value in privacySettings.filmingManual = value; privacySettings.save() }
-                    )
-                )
-                .accessibilityIdentifier("privacy_filming_manual")
-                rowDivider(c)
-                PrivacyToggleRow(
-                    icon: "dot.radiowaves.left.and.right",
-                    tint: AppTheme.blue,
-                    title: AppStrings.filmingAutoTitle(l),
-                    subtitle: AppStrings.filmingAutoSubtitle(l),
-                    isOn: Binding(
-                        get: { privacySettings.filmingAuto },
-                        set: { value in privacySettings.filmingAuto = value; privacySettings.save() }
-                    )
-                )
-                .accessibilityIdentifier("privacy_filming_auto")
-                Text(AppStrings.hiddenPrivacyModeFootnote(l))
-                    .font(.inter(11.5))
-                    .foregroundStyle(c.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 14)
+            // Выбор значения из списка — значение без стрелки, как язык и тема.
+            SettingsRow(
+                title: AppStrings.privacyEdgesTitle(l),
+                action: { showEdgePicker = true }
+            ) {
+                SettingsValueText(text: edgeValue(l))
             }
+            .accessibilityIdentifier("privacy_trip_edges")
         }
-        .surfaceCard(cornerRadius: 16)
     }
 
     private func edgeValue(_ l: LanguageManager.Language) -> String {
@@ -251,53 +137,67 @@ struct PrivacySettingsView: View {
         return Measure.radius(metres: Double(metres), unit: distanceUnit, lang: l)
     }
 
-    private func card(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
-        VStack(spacing: 0) {
-            // F2 gating, same as CloudSyncView's copy of this toggle: OPERABLE
-            // only after a successful /auth/me. An old server silently drops
-            // unknown profile-update fields, so an ungated switch would
-            // fake-succeed on the one thing nobody may be wrong about.
-            //
-            // The row's PRESENCE keys off being signed in, not off the answer.
-            // It used to key off `isPublicProfile != nil || probing`, which
-            // holds while the request is in flight and stops holding the
-            // moment it fails — so on a bad connection the switch appeared,
-            // sat there for a second, and vanished under the user's finger.
-            // A row that disappears reads as a bug in the app, not as a
-            // failed request; inert-with-a-reason is the honest version.
-            if auth.isSignedIn {
-                PrivacyToggleRow(
-                    icon: "globe",
-                    tint: AppTheme.accent,
-                    title: AppStrings.publicProfileTitle(l),
-                    subtitle: AppStrings.privacyPublicProfileSub(l),
-                    isOn: publicProfileBinding,
-                    isEnabled: auth.isPublicProfile != nil
+    // MARK: - Режим съёмки
+
+    /// Без заголовка: первая строка и есть «Режим съёмки», и заголовок над ней
+    /// повторил бы те же два слова.
+    private func filmingGroup(_ l: LanguageManager.Language) -> some View {
+        SettingsGroup(footnote: AppStrings.hiddenPrivacyModeFootnote(l)) {
+            switchRow(
+                title: AppStrings.filmingTitle(l),
+                subtitle: AppStrings.filmingSubtitle(l),
+                isOn: Binding(
+                    get: { privacySettings.filmingManual },
+                    set: { value in privacySettings.filmingManual = value; privacySettings.save() }
                 )
-                .accessibilityIdentifier("settings_public_profile")
+            )
+            .accessibilityIdentifier("privacy_filming_manual")
 
-                // Inert and unexplained is the other half of the old bug: the
-                // switch looked broken rather than unanswered. Only shown once
-                // the request has actually come back empty-handed.
-                if auth.isPublicProfile == nil && !probing {
-                    Text(AppStrings.privacyProfileUnavailable(l))
-                        .font(.inter(12))
-                        .foregroundStyle(c.textTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
-                }
+            SettingsRowDivider()
 
-                rowDivider(c)
-            }
+            switchRow(
+                title: AppStrings.filmingAutoTitle(l),
+                subtitle: AppStrings.filmingAutoSubtitle(l),
+                isOn: Binding(
+                    get: { privacySettings.filmingAuto },
+                    set: { value in privacySettings.filmingAuto = value; privacySettings.save() }
+                )
+            )
+            .accessibilityIdentifier("privacy_filming_auto")
+        }
+    }
 
-            // Directly under the profile switch, and never anywhere else: two
-            // promises about who can see you are only readable next to each
-            // other. This one is the narrower of the two — public trips only,
-            // route ends trimmed — which is exactly what its subtitle says.
-            PrivacyToggleRow(
-                icon: "map.fill",
-                tint: AppTheme.blue,
+    // MARK: - Кто вас видит
+
+    /// Три обещания о том, кто вас видит и находит, — рядом, потому что
+    /// читаются только вместе: открыт ли профиль, видны ли поездки на общей
+    /// карте и можно ли добавить вас в попутчики.
+    private func audienceGroup(_ l: LanguageManager.Language) -> some View {
+        // F2: переключатель профиля РАБОТАЕТ только после удачного /auth/me —
+        // старый сервер молча отбрасывает незнакомые поля, и неогороженный
+        // тумблер изображал бы успех там, где ошибаться нельзя. Строка при этом
+        // ЕСТЬ всегда: исчезающий под пальцем переключатель читается багом, а
+        // неактивный с причиной — честно.
+        let profileUnavailable = auth.isPublicProfile == nil && !probing
+        return SettingsGroup(
+            title: AppStrings.privacyRowSub(l).sentenceCased(l),
+            footnote: AppStrings.privacyFootnote(l)
+        ) {
+            switchRow(
+                title: AppStrings.publicProfileTitle(l),
+                subtitle: profileUnavailable
+                    ? AppStrings.privacyProfileUnavailable(l)
+                    : AppStrings.privacyPublicProfileSub(l),
+                isOn: publicProfileBinding,
+                isEnabled: auth.isPublicProfile != nil
+            )
+            .accessibilityIdentifier("settings_public_profile")
+
+            SettingsRowDivider()
+
+            // Сразу под профилем: из двух обещаний это более узкое — только
+            // публичные поездки, концы обрезаны, — что и говорит подпись.
+            switchRow(
                 title: AppStrings.settingsPublicProfile(l),
                 subtitle: AppStrings.publishOnGlobeSubtitle(l),
                 isOn: Binding(
@@ -307,122 +207,9 @@ struct PrivacySettingsView: View {
             )
             .accessibilityIdentifier("settings_public_map")
 
-            rowDivider(c)
+            SettingsRowDivider()
 
-            // Кто что видит внутри ОТКРЫТОГО профиля (0.6.3). Стоят под
-            // «Публичным профилем» намеренно: тот решает, виден ли профиль
-            // вообще, эти — что именно в нём видно, и порядок читается как
-            // сужение, а не как второй независимый список.
-            if auth.isSignedIn {
-                // Заголовок и вступление: четыре тумблера, приехавшие без
-                // объяснения в общий список приватности, читаются как ещё
-                // четыре независимых переключателя, а не как одна ось «что
-                // видно внутри открытого профиля».
-                VStack(alignment: .leading, spacing: 4) {
-                    ProfileSectionLabel(text: AppStrings.visibilityTitle(l))
-                    Text(AppStrings.visibilityIntro(l))
-                        .font(.inter(11.5))
-                        .foregroundStyle(c.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
-
-                ForEach(ProfileVisibilityBlock.allCases, id: \.self) { block in
-                    PrivacyToggleRow(
-                        icon: Self.icon(for: block),
-                        tint: Self.tint(for: block),
-                        title: Self.title(for: block, l),
-                        subtitle: Self.subtitle(for: block, l),
-                        isOn: visibilityBinding(block),
-                        isEnabled: auth.visibility != nil
-                    )
-                    .accessibilityIdentifier("settings_visibility_\(String(describing: block))")
-
-                    rowDivider(c)
-                }
-
-                if auth.visibility == nil {
-                    // Инертный переключатель без причины читается как баг в
-                    // приложении, а не как незавершённый деплой.
-                    Text(AppStrings.visibilityUnavailable(l))
-                        .font(.inter(12))
-                        .foregroundStyle(c.textTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
-                }
-
-                Text(AppStrings.visibilityFootnote(l))
-                    .font(.inter(11))
-                    .foregroundStyle(c.textTertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-
-                rowDivider(c)
-
-                // Единственный способ проверить тумблеры — посмотреть
-                // результат. Экран превью уже существует (он же чужой профиль
-                // с isOwnProfile), и с 0.6.3 он честно скрывает выключенные
-                // блоки, так что это действительно проверка, а не витрина.
-                Button {
-                    dismiss()
-                    NotificationCenter.default.post(
-                        name: .openOwnProfilePreview, object: nil)
-                } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(AppStrings.visibilityPreviewLink(l))
-                                .font(.inter(13.5, weight: .semibold))
-                                .foregroundStyle(AppTheme.accent)
-                            Text(AppStrings.visibilityPreviewSub(l))
-                                .font(.inter(11.5))
-                                .foregroundStyle(c.textTertiary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(AppTheme.accent)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settings_visibility_preview")
-
-                rowDivider(c)
-            }
-
-            // Значок «Плюс» у имени. Показывается ТОЛЬКО подписчику, и это
-            // не гейт из осторожности: без подписки значок не рисуется
-            // нигде, и тумблер не менял бы ничего — а переключатель, который
-            // ничего не делает, хуже отсутствующего (то же правило, по
-            // которому кнопка «Отрезок до…» не показывается на потолке).
-            // Витрина без платного не показывает его тем более.
-            if PlusGate.allows(.avatarFrame, isPlus: plus.isPlus,
-                               storefrontHidesPlus: plus.storefrontHidesPlus) == .open {
-                PrivacyToggleRow(
-                    icon: "plus.diamond.fill",
-                    tint: AppTheme.accent,
-                    title: AppStrings.privacyPlusBadgeTitle(l),
-                    subtitle: AppStrings.privacyPlusBadgeSub(l),
-                    isOn: Binding(
-                        get: { settings.showPlusBadge },
-                        set: { settings.setShowPlusBadge($0) }
-                    )
-                )
-                .accessibilityIdentifier("settings_plus_badge")
-
-                rowDivider(c)
-            }
-
-            PrivacyToggleRow(
-                icon: "person.2.fill",
-                tint: AppTheme.purple,
+            switchRow(
                 title: AppStrings.settingsCompanionAdds(l),
                 subtitle: AppStrings.privacyCompanionSub(l),
                 isOn: Binding(
@@ -433,27 +220,110 @@ struct PrivacySettingsView: View {
             )
             .accessibilityIdentifier("settings_companion_adds")
         }
-        .surfaceCard(cornerRadius: 16)
     }
 
-    private func rowDivider(_ c: AppTheme.Colors) -> some View {
-        Rectangle()
-            .fill(c.borderBright)
-            // Indented to the label, not to the card edge: a full-bleed rule
-            // between rows that each carry an icon disc cuts the discs into a
-            // column of their own.
-            .frame(height: 1)
-            .padding(.leading, 56)
+    // MARK: - Что видно в профиле (0.6.3)
+
+    /// Что именно видно внутри ОТКРЫТОГО профиля. Под «Кто вас видит»
+    /// намеренно: та группа решает, виден ли профиль вообще, эта — что в нём
+    /// видно, и порядок читается как сужение.
+    private func visibilityGroup(_ l: LanguageManager.Language) -> some View {
+        // Инертный переключатель без причины читается как баг в приложении, а
+        // не как незавершённый деплой: причина встаёт первой строкой подписи.
+        let footnote = auth.visibility == nil
+            ? AppStrings.visibilityUnavailable(l) + "\n\n" + AppStrings.visibilityFootnote(l)
+            : AppStrings.visibilityFootnote(l)
+        return SettingsGroup(
+            title: AppStrings.visibilityTitle(l),
+            intro: AppStrings.visibilityIntro(l),
+            footnote: footnote
+        ) {
+            ForEach(ProfileVisibilityBlock.allCases, id: \.self) { block in
+                if block != ProfileVisibilityBlock.allCases.first {
+                    SettingsRowDivider()
+                }
+                switchRow(
+                    title: Self.title(for: block, l),
+                    subtitle: Self.subtitle(for: block, l),
+                    isOn: visibilityBinding(block),
+                    isEnabled: auth.visibility != nil
+                )
+                .accessibilityIdentifier("settings_visibility_\(String(describing: block))")
+            }
+
+            // Значок PRO у имени. Только подписчику, и это не осторожность: без
+            // подписки значок не рисуется нигде, и тумблер не менял бы ничего.
+            // Витрина без платного не показывает его тем более.
+            if PlusGate.allows(.avatarFrame, isPlus: plus.isPlus,
+                               storefrontHidesPlus: plus.storefrontHidesPlus) == .open {
+                SettingsRowDivider()
+
+                switchRow(
+                    title: AppStrings.privacyPlusBadgeTitle(l),
+                    subtitle: AppStrings.privacyPlusBadgeSub(l),
+                    isOn: Binding(
+                        get: { settings.showPlusBadge },
+                        set: { settings.setShowPlusBadge($0) }
+                    )
+                )
+                .accessibilityIdentifier("settings_plus_badge")
+            }
+
+            SettingsRowDivider()
+
+            // Единственный способ проверить тумблеры — посмотреть результат.
+            // Превью ложится поверх этого экрана в том же стеке, и «назад»
+            // возвращает сюда, к тумблерам.
+            SettingsRow(
+                title: AppStrings.visibilityPreviewLink(l),
+                subtitle: AppStrings.visibilityPreviewSub(l),
+                titleColor: AppTheme.accent,
+                action: {
+                    NotificationCenter.default.post(name: .openOwnProfilePreview, object: nil)
+                }
+            ) {
+                SettingsRowChevron()
+            }
+            .accessibilityIdentifier("settings_visibility_preview")
+        }
     }
 
-    private func footnote(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
-        Text(AppStrings.privacyFootnote(l))
-            .font(.inter(11.5))
-            .foregroundStyle(c.textTertiary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
+    // MARK: - Статистика использования
+
+    /// Локальное согласие: у гостя тоже, без аккаунта и без Cloud Sync.
+    private func usageGroup(_ l: LanguageManager.Language) -> some View {
+        SettingsGroup {
+            switchRow(
+                title: AppStrings.usageTitle(l),
+                subtitle: AppStrings.usageDetail(l),
+                isOn: Binding(
+                    get: { usage.enabled },
+                    set: { enabled in
+                        usage.setEnabled(enabled, hadTrips: enabled &&
+                            CoreDataTripRepository(persistenceController: .shared).fetchTripCount() > 0)
+                    }
+                )
+            )
+            .accessibilityIdentifier("settings_usage_analytics")
+        }
+    }
+
+    // MARK: - Строка с переключателем
+
+    private func switchRow(
+        title: String,
+        subtitle: String,
+        isOn: Binding<Bool>,
+        isEnabled: Bool = true
+    ) -> some View {
+        SettingsRow(
+            title: title,
+            subtitle: subtitle,
+            isEnabled: isEnabled,
+            stacksTrailingAtAccessibilitySize: false
+        ) {
+            SettingsSwitch(title: title, isOn: isOn, isEnabled: isEnabled)
+        }
     }
 
     // MARK: - Writes
@@ -502,24 +372,6 @@ struct PrivacySettingsView: View {
         )
     }
 
-    private static func icon(for block: ProfileVisibilityBlock) -> String {
-        switch block {
-        case .counters: return "number"
-        case .stats: return "chart.bar.fill"
-        case .map: return "map.fill"
-        case .achievements: return "rosette"
-        }
-    }
-
-    private static func tint(for block: ProfileVisibilityBlock) -> Color {
-        switch block {
-        case .counters: return AppTheme.blue
-        case .stats: return AppTheme.accent
-        case .map: return AppTheme.green
-        case .achievements: return AppTheme.yellow
-        }
-    }
-
     private static func title(
         for block: ProfileVisibilityBlock, _ l: LanguageManager.Language
     ) -> String {
@@ -548,74 +400,6 @@ struct PrivacySettingsView: View {
         guard settings.showOnPublicMap != value else { return }
         settings.showOnPublicMap = value
         Task { await auth.syncProfileToServer(refreshFeedAfter: false) }
-    }
-}
-
-// MARK: - Row
-
-/// Icon disc, title, one line of what the switch does, switch. The settings
-/// sheet's `SettingsToggleRow` has a «?» bubble instead of the subtitle and an
-/// accent disc for every row; here each row gets its own tint, because three
-/// identical orange discs in a card of three rows is a pattern, not a list.
-private struct PrivacyToggleRow: View {
-    let icon: String
-    let tint: Color
-    let title: String
-    let subtitle: String
-    let isOn: Binding<Bool>
-    /// False while the server value is still loading — the switch renders
-    /// dimmed rather than inviting a tap that would save a guess.
-    var isEnabled: Bool = true
-
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let c = AppTheme.colors(for: scheme)
-
-        HStack(alignment: .center, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(tint.opacity(0.12))
-                Image(systemName: icon)
-                    .font(.system(size: 16))
-                    .foregroundStyle(tint)
-            }
-            .frame(width: 30, height: 30)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.inter(14.5, weight: .semibold))
-                    .foregroundStyle(c.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-
-                Text(subtitle)
-                    .font(.inter(11.5))
-                    .foregroundStyle(c.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-            }
-
-            Spacer(minLength: 8)
-
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(AppTheme.accent)
-                // Canon's switch is 46×28 — the system's 51×31 at 0.9.
-                // `scaleEffect` is a geometry effect and does not shrink
-                // layout, so the frame states the drawn size and the 44pt
-                // target is grown with padding and pulled back out again.
-                .scaleEffect(0.9)
-                .frame(width: 46, height: 28)
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
-                .padding(.vertical, -8)
-                .disabled(!isEnabled)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .opacity(isEnabled ? 1 : 0.55)
-        .animation(.easeOut(duration: 0.2), value: isEnabled)
     }
 }
 

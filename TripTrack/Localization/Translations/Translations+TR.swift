@@ -36,6 +36,12 @@ extension Translations {
         table["profileRoutineFew"] = "{n} tekrarlanan yolculuk"
         table["profileRoutineMany"] = "{n} tekrarlanan yolculuk"
         table["profileMoreTrips"] = "{n} tane daha"
+        table["privacySummaryFilming"] = "Kayıt modu açık"
+        table["privacySummaryHome"] = "Ev gizli"
+        table["privacySummaryEdges"] = "Başlangıç ve son gizli"
+        table["privacySummaryProfileClosed"] = "Profil gizli"
+        table["settingsGroupApp"] = "Uygulama"
+        table["settingsGroupAuthor"] = "Geliştiriciyle iletişim"
         table.merge(Translations.hiddenPrivacyTR) { _, new in new }
         table.merge(Translations.hiddenPartsTR) { _, new in new }
         table.merge(Translations.hiddenLocksTR) { _, new in new }

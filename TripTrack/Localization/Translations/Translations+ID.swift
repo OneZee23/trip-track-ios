@@ -36,6 +36,12 @@ extension Translations {
         table["profileRoutineFew"] = "{n} perjalanan berulang"
         table["profileRoutineMany"] = "{n} perjalanan berulang"
         table["profileMoreTrips"] = "{n} lagi"
+        table["privacySummaryFilming"] = "Mode perekaman aktif"
+        table["privacySummaryHome"] = "Rumah disembunyikan"
+        table["privacySummaryEdges"] = "Awal dan akhir disembunyikan"
+        table["privacySummaryProfileClosed"] = "Profil privat"
+        table["settingsGroupApp"] = "Aplikasi"
+        table["settingsGroupAuthor"] = "Hubungi pembuat"
         table.merge(Translations.hiddenPrivacyID) { _, new in new }
         table.merge(Translations.hiddenPartsID) { _, new in new }
         table.merge(Translations.hiddenLocksID) { _, new in new }
