@@ -21,6 +21,12 @@ struct ProfileTripCardView: View {
     var isPinned = false
     /// Journal cards use a shorter map; drafts retain their established size.
     var mapHeight: CGFloat = 178
+    /// Чужая поездка — закреплённая в публичном профиле. Её превью уже прошло
+    /// фильтр автора на сервере, а точек у неё на этом телефоне нет: режим
+    /// съёмки и скрытые участки зрителя к ней не относятся. Без этого флага
+    /// режим съёмки ждал маршрута, который не мог появиться, и карточка
+    /// стояла с пустой полосой вместо карты (17 ноября 2026).
+    var isForeign = false
     /// Нажатие ЦЕЛИКОМ, вместе с щелчком.
     ///
     /// Щелчок раньше бился здесь, а вызывающий решал уже после него, открывать
@@ -68,7 +74,7 @@ struct ProfileTripCardView: View {
 
                 mapSection(c)
                     .task(id: FilmingCardRouteKey(active: filmingMode.isActive, tripId: trip.id, parts: trip.hiddenParts)) {
-                        guard filmingMode.isActive else { filmingRoute = nil; return }
+                        guard filmingMode.isActive, !isForeign else { filmingRoute = nil; return }
                         let repository = CoreDataTripRepository(persistenceController: .shared)
                         let route = await FilmingCardRoute.make(for: trip) { id in await repository.fetchTripDetailAsync(id: id) }
                         guard !Task.isCancelled else { return }
@@ -185,7 +191,12 @@ struct ProfileTripCardView: View {
     @ViewBuilder
     private func mapSection(_ c: AppTheme.Colors) -> some View {
         let coords = trip.previewCoordinates
-        if coords.count > 1, filmingMode.isActive {
+        if coords.count > 1, isForeign {
+            MapSnapshotPreview(coordinates: coords, tripId: trip.id, breaks: trip.previewBreaks ?? [], height: mapHeight)
+                .frame(height: mapHeight)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        } else if coords.count > 1, filmingMode.isActive {
             // The stored preview carries the hidden parts; filming shows only
             // the visible runs of the full trip (TestFlight 101 drew no route).
             if let route = filmingRoute, route.points.count > 1 {

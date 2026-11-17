@@ -1651,7 +1651,7 @@ struct PublicProfileView: View {
     private var pinnedJournal: some View {
         LazyVStack(spacing: 12) {
             ForEach(preparedJournal.pinned) { trip in
-                ProfileTripCardView(trip: trip, level: profile?.profileLevel ?? 1, isPinned: true, mapHeight: 118) {
+                ProfileTripCardView(trip: trip, level: profile?.profileLevel ?? 1, isPinned: true, mapHeight: 118, isForeign: true) {
                     if let original = tripCardsById[trip.id] { openTrip(original) }
                 }
             }

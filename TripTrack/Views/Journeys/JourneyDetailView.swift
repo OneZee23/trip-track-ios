@@ -75,6 +75,9 @@ struct JourneyDetailView: View {
     /// Имя стоянки по id ПЕРВОЙ её поездки, а не по номеру дня: в одном дне
     /// стоянок бывает две (город → трасса → город), и номер дня склеил бы их.
     @State private var localNames: [UUID: String] = [:]
+    /// Поколение пересчёта для режима съёмки: плечи с точками догружаются в
+    /// фоне, и ответ устаревшего прохода не должен лечь поверх нового.
+    @State private var filmingPass = 0
 
     @State private var showEdit = false
     @State private var showActions = false
@@ -204,6 +207,9 @@ struct JourneyDetailView: View {
             // снимки и ставят отметки — всё это лента дня показывает своими
             // строками, миниатюрами и кружками на карте.
             .onChange(of: openTripId) { _, new in if !isSocial, new == nil { reload() } }
+            // Режим съёмки включается сам при записи экрана — посреди открытого
+            // путешествия. Маршрут и обложка обязаны пересчитаться сразу.
+            .onChange(of: filmingMode.isActive) { _, _ in if !isSocial { reload() } }
             // Удаление (своё или прилетевшее синком) не оставляет экрана,
             // которому нечего показать.
             //
@@ -782,6 +788,65 @@ struct JourneyDetailView: View {
         }
         loaded = true
         loadLocalityNames(agg: agg)
+        if filmingMode.isActive { loadFilmingGeometry(legs: legs, coverPhotoId: journey.coverPhotoId) }
+    }
+
+    /// Режим съёмки прячет скрытые участки, а найти их можно только по точкам
+    /// трека. Плечи окна приходят БЕЗ точек (`trips(in:)` читает превью), и
+    /// маршрут из пустых точек выходил пустым: на герое оставалась заглушка
+    /// вместо карты, а обложку проверить было нечем (17 ноября 2026). Плечи с
+    /// точками догружаются в фоне; пока их нет, маршрута и обложки нет тоже —
+    /// показать до этого превью значило бы показать на записи экрана дом.
+    private func loadFilmingGeometry(legs: [Trip], coverPhotoId: UUID?) {
+        filmingPass += 1
+        let pass = filmingPass
+        coordinates = []
+        routeBreaks = []
+        coverPhoto = nil
+        Task { @MainActor in
+            let repository = CoreDataTripRepository(persistenceController: .shared)
+            var full: [Trip] = []
+            for leg in legs {
+                full.append(await repository.fetchTripDetailAsync(id: leg.id) ?? leg)
+            }
+            let edge = PrivacySettings.load().edgeMetres
+            let zone = HomeSettings.load().activeZone
+            let result = await Task.detached(priority: .userInitiated) {
+                Self.filmingGeometry(legs: full, edge: edge, zone: zone, coverPhotoId: coverPhotoId)
+            }.value
+            guard pass == filmingPass, filmingMode.isActive else { return }
+            (coordinates, routeBreaks) = (result.points, result.breaks)
+            coverPhoto = result.cover
+        }
+    }
+
+    /// Видимые куски всех плеч и обложка, не попавшая в скрытое. Чистая функция:
+    /// считается вне главного потока на плечах с точками.
+    nonisolated private static func filmingGeometry(
+        legs: [Trip], edge: Int?, zone: Zone?, coverPhotoId: UUID?
+    ) -> (points: [CLLocationCoordinate2D], breaks: [Int], cover: TripPhoto?) {
+        var points: [CLLocationCoordinate2D] = []
+        var breaks: [Int] = []
+        var cover: TripPhoto?
+        for leg in legs {
+            let resolution = HiddenPartsResolver.resolve(
+                points: leg.trackPoints, recordingBreaks: leg.recordingBreaks,
+                startMetres: leg.hiddenParts?.startMetres ?? edge ?? 0,
+                endMetres: leg.hiddenParts?.endMetres ?? edge ?? 0,
+                sections: leg.hiddenParts?.sections ?? [], zone: zone)
+            if cover == nil, let coverPhotoId, let photo = leg.photos.first(where: { $0.id == coverPhotoId }),
+               !HiddenPartsResolver.photoIsHidden(capturedAt: photo.capturedAt, coordinate: photo.exifCoordinate,
+                                                  resolution: resolution, points: leg.trackPoints, zone: zone) {
+                cover = photo
+            }
+            let route = resolution.previewPoints
+            guard !route.isEmpty else { continue }
+            let offset = points.count
+            if offset > 0 { breaks.append(offset) }
+            breaks.append(contentsOf: resolution.previewBreaks.filter { $0 > 0 && $0 < route.count }.map { $0 + offset })
+            points.append(contentsOf: route)
+        }
+        return (points, breaks.sorted(), cover)
     }
 
     private func routeGeometry(for legs: [Trip]) -> ([CLLocationCoordinate2D], [Int]) {
