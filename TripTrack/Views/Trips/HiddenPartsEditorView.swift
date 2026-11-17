@@ -216,6 +216,21 @@ struct HiddenPartsEditorView: View {
             .accessibilityIdentifier("hidden_editor_done")
         }
         .padding(.horizontal, 16).padding(.top, 56).padding(.bottom, 8)
+        // Своя подложка под шапкой: без неё заголовок, крестик и «Готово»
+        // лежали прямо на карте, и подписи карты («Главный ботанический сад»)
+        // ложились поверх заголовка. Край внизу мягкий — шапка не отрезает
+        // карту линией, а уводит её под себя.
+        .background {
+            c.bg.opacity(0.9)
+                .background(.ultraThinMaterial)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                             .init(color: .black, location: 0.72),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .padding(.bottom, -14)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     private func tripBar(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
