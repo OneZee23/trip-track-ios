@@ -171,10 +171,9 @@ struct AtlasExplanationSheet: View {
                         symbol: "arrow.triangle.2.circlepath",
                         title: AppStrings.atlasTotalTravelled(lang.language),
                         body: AppStrings.atlasTripsExplanation(lang.language))
-                    explanation(
-                        symbol: "calendar",
-                        title: AppStrings.atlasPeriod(lang.language),
-                        body: AppStrings.atlasPeriodRoadsExplanation(lang.language))
+                    // Карточки «Период» здесь больше нет: фильтр по датам с
+                    // «Атласа» снят 26 сентября 2026, и объяснять счёт «в
+                    // выбранном периоде» было не про что.
                 }
                 .padding(16)
             }
