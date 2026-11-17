@@ -2933,6 +2933,16 @@ enum AppStrings {
     static func choosePhotosTitle(_ lang: LanguageManager.Language) -> String {
         tr(lang, "choosePhotosTitle", ru: "Выберите фото", en: "Choose photos")
     }
+    /// Просмотр снимка по долгому нажатию в выборе фото (0.9.6).
+    static func photoPickerSelect(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "photoPickerSelect", ru: "Выбрать", en: "Select")
+    }
+    static func photoPickerDeselect(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "photoPickerDeselect", ru: "Убрать из выбранных", en: "Deselect")
+    }
+    static func photoPickerPreview(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "photoPickerPreview", ru: "Посмотреть крупно", en: "View larger")
+    }
     static func managePhotoAccess(_ lang: LanguageManager.Language) -> String {
         tr(lang, "managePhotoAccess", ru: "Показать больше фото…", en: "Show more photos…")
     }

@@ -24,6 +24,10 @@ struct TripPhotoPicker: View {
     @State private var isLoading = true
     @State private var isFetchingFullSize = false
     @State private var isCancelled = false
+    /// Снимок, открытый долгим нажатием, — посмотреть крупно, прежде чем
+    /// выбирать (просьба владельца 16 ноября 2026).
+    @State private var previewAsset: PHAsset?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @EnvironmentObject private var lang: LanguageManager
     @Environment(\.colorScheme) private var scheme
@@ -50,7 +54,71 @@ struct TripPhotoPicker: View {
             }
         }
         .background(c.bg)
+        .overlay {
+            if let previewAsset {
+                preview(previewAsset, c: c)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: previewAsset?.localIdentifier)
         .task { await requestAndLoad() }
+    }
+
+    // MARK: - Просмотр
+
+    /// Снимок крупно поверх сетки. Закрывается тапом мимо и крестиком;
+    /// кнопка внизу выбирает или снимает выбор — посмотрел и решил, не
+    /// возвращаясь искать тот же квадрат в сетке.
+    private func preview(_ asset: PHAsset, c: AppTheme.Colors) -> some View {
+        let l = lang.language
+        let isPicked = picked.contains(asset.localIdentifier)
+        return ZStack {
+            Color.black.opacity(0.9)
+                .ignoresSafeArea()
+                .onTapGesture { previewAsset = nil }
+                .accessibilityHidden(true)
+            VStack(spacing: 16) {
+                HStack {
+                    Spacer()
+                    Button {
+                        Haptics.tap()
+                        previewAsset = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 38, height: 38)
+                            .background(.white.opacity(0.16), in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableCardStyle())
+                    .accessibilityLabel(AppStrings.close(l))
+                    .accessibilityIdentifier("photo_preview_close")
+                }
+                PhotoPreviewImage(asset: asset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onTapGesture { previewAsset = nil }
+                Button {
+                    toggle(asset)
+                    previewAsset = nil
+                } label: {
+                    Text(isPicked ? AppStrings.photoPickerDeselect(l) : AppStrings.photoPickerSelect(l))
+                        .font(.inter(16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(isPicked ? Color.white.opacity(0.16) : AppTheme.accent,
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(PressableCardStyle())
+                .accessibilityIdentifier("photo_preview_toggle")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("photo_preview")
     }
 
     // MARK: - Header
@@ -158,7 +226,14 @@ struct TripPhotoPicker: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { toggle(asset) }
+            // Долгое нажатие — посмотреть крупно. Порог короче системного
+            // контекстного меню: здесь нечего выбирать, кроме самого снимка.
+            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 12) {
+                Haptics.tap()
+                previewAsset = asset
+            }
             .accessibilityLabel(order.map { "\($0)" } ?? AppStrings.photos(lang.language))
+            .accessibilityAction(named: AppStrings.photoPickerPreview(lang.language)) { previewAsset = asset }
     }
 
     @ViewBuilder
@@ -341,6 +416,56 @@ struct TripPhotoPicker: View {
 }
 
 // MARK: - Thumbnail
+
+/// Снимок для просмотра по долгому нажатию: размер — под экран, а не под
+/// квадрат сетки. Сначала приходит быстрый кадр, потом чёткий — оба
+/// показываются, чтобы окно не стояло пустым, пока Photos грузит оригинал.
+private struct PhotoPreviewImage: View {
+    let asset: PHAsset
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        GeometryReader { geo in
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .task(id: asset.localIdentifier) {
+                let scale = UIScreen.main.scale
+                let target = CGSize(width: geo.size.width * scale, height: geo.size.height * scale)
+                for await frame in Self.frames(for: asset, target: target) {
+                    image = frame
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static func frames(for asset: PHAsset, target: CGSize) -> AsyncStream<UIImage> {
+        AsyncStream { continuation in
+            let options = PHImageRequestOptions()
+            options.deliveryMode = .opportunistic
+            options.resizeMode = .fast
+            options.isNetworkAccessAllowed = true
+            let id = PHImageManager.default().requestImage(
+                for: asset, targetSize: target, contentMode: .aspectFit, options: options
+            ) { image, info in
+                if let image { continuation.yield(image) }
+                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                if !degraded { continuation.finish() }
+            }
+            continuation.onTermination = { _ in PHImageManager.default().cancelImageRequest(id) }
+        }
+    }
+}
 
 /// One square of the grid, loaded through the Photos image manager and sized
 /// for the cell rather than for the screen.
