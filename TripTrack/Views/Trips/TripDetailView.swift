@@ -1171,9 +1171,8 @@ struct TripDetailView: View {
             }
         }
         .background(c.bg)
-        // Tap anywhere to put the keyboard away; sending a comment
-        // deliberately does NOT — that call stays the user's.
-        .dismissesKeyboardOnTapAnywhere()
+        // Tap anywhere puts the keyboard away app-wide (`TripTrackApp`);
+        // sending a comment does NOT — the send button sits in the field's row.
         .background(NavBarKiller(onDidAppear: {
             // Native push completion, not an arbitrary timer. Delay only the
             // expensive live map; metadata and the route preview draw now.

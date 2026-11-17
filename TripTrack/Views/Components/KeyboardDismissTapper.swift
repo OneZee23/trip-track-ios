@@ -1,7 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// Window-level "tap anywhere to close the keyboard".
+/// Window-level "tap anywhere to close the keyboard". Since 0.9.6 it hangs on
+/// the app root (`TripTrackApp`), so every input screen and every sheet in
+/// the window gets it: the owner asked for it «во всех инпут местах».
 ///
 /// The SwiftUI-only version of this (a `Color.clear` background with a tap
 /// gesture) only ever saw the taps that fell through to empty space — on a
@@ -39,7 +41,7 @@ struct KeyboardDismissTapper: UIViewRepresentable {
 
         func attach(to window: UIWindow?) {
             guard let window, recognizer == nil else { return }
-            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
             // Observe, don't intercept.
             tap.cancelsTouchesInView = false
             tap.delaysTouchesBegan = false
@@ -56,8 +58,24 @@ struct KeyboardDismissTapper: UIViewRepresentable {
             window = nil
         }
 
-        @objc private func handleTap() {
-            window?.endEditing(true)
+        /// Две оговорки (17 ноября 2026, правило стало общим на всё
+        /// приложение). Тап в СТРОКЕ поля — «Отправить», крестик очистки,
+        /// «Отмена» у поиска — принадлежит самому полю и клавиатуру не
+        /// прячет. И тап, который сам перевёл фокус дальше (подсказка «Откуда»
+        /// ставит курсор в «Куда»), её тоже не прячет: решение принимается
+        /// после того, как сработала кнопка, и только если фокус остался там же.
+        @objc private func handleTap(_ tap: UITapGestureRecognizer) {
+            guard let window, let field = UIResponder.currentFirstResponder as? UIView,
+                  field.window === window else { return }
+            let frame = field.convert(field.bounds, to: window)
+            let row = CGRect(x: window.bounds.minX, y: frame.minY - 12,
+                             width: window.bounds.width, height: frame.height + 24)
+            guard !row.contains(tap.location(in: window)) else { return }
+            Task { @MainActor [weak window, weak field] in
+                try? await Task.sleep(for: .milliseconds(80))
+                guard let window, let field, UIResponder.currentFirstResponder === field else { return }
+                window.endEditing(true)
+            }
         }
 
         func gestureRecognizer(
@@ -84,5 +102,21 @@ extension View {
     /// See `KeyboardDismissTapper`.
     func dismissesKeyboardOnTapAnywhere() -> some View {
         background(KeyboardDismissTapper().allowsHitTesting(false))
+    }
+}
+
+extension UIResponder {
+    /// Кто сейчас держит клавиатуру. Публичного API у UIKit нет; действие с
+    /// пустой целью уходит первому ответчику, и он сам себя называет.
+    static var currentFirstResponder: UIResponder? {
+        foundFirstResponder = nil
+        UIApplication.shared.sendAction(#selector(captureFirstResponder), to: nil, from: nil, for: nil)
+        return foundFirstResponder
+    }
+
+    private static weak var foundFirstResponder: UIResponder?
+
+    @objc private func captureFirstResponder() {
+        UIResponder.foundFirstResponder = self
     }
 }

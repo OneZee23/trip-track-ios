@@ -127,7 +127,6 @@ struct TripCommentsScreen: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(c.bg)
-        .dismissesKeyboardOnTapAnywhere()
         .onPreferenceChange(HeaderHeightKey.self) { headerHeight = $0 }
         .onPreferenceChange(BodyHeightKey.self) { bodyHeight = $0 }
         .onChange(of: fitted) { _, height in

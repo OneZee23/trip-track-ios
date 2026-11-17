@@ -145,6 +145,9 @@ struct TripTrackApp: App {
                     .onAppear { themeManager.applyToWindows() }
             } else if hasCompletedOnboarding {
                 ContentView()
+                    // Тап мимо поля прячет клавиатуру везде, включая листы
+                    // этого окна: одно правило вместо девяти точечных.
+                    .dismissesKeyboardOnTapAnywhere()
                     .onAppear { ProductAnalytics.shared.flush() }
                     .onReceive(CacheManager.shared.networkRestored) { _ in
                         ProductAnalytics.shared.flush()
