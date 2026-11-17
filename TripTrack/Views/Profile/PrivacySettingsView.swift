@@ -52,11 +52,16 @@ struct PrivacySettingsView: View {
             navRow(l)
 
             ScrollView {
-                VStack(spacing: 0) {
+                // 12 между карточками: с `spacing: 0` карточка «Режим съёмки»
+                // упиралась в «Публичный профиль», а подпись — в карточку
+                // «Помогать улучшать».
+                VStack(spacing: 12) {
                     localPrivacyCard(c, l)
                     if auth.isSignedIn {
-                        card(c, l)
-                        footnote(c, l)
+                        VStack(spacing: 0) {
+                            card(c, l)
+                            footnote(c, l)
+                        }
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle(AppStrings.usageTitle(l), isOn: Binding(
@@ -83,9 +88,11 @@ struct PrivacySettingsView: View {
             .scrollIndicators(.hidden)
         }
         .background(c.bg)
-        // Three switches and a caption do not need a full-height sheet, and a
-        // half one keeps the settings card it came from in view behind it.
-        .presentationDetents([.medium, .large])
+        // Полная высота сразу. Экран давно не «три переключателя»: места, начало
+        // и конец, режим съёмки, публичный профиль и счётчики в половину не
+        // помещаются, а с iOS 26 половинный лист висит над нижним краем, и
+        // сквозь зазор читалась подпись OpenStreetMap из «Настроек».
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("privacy_screen")
