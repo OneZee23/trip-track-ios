@@ -714,7 +714,7 @@ final class TripManager: ObservableObject {
             return
         }
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-        CLGeocoder().reverseGeocodeLocation(location) { [weak self] placemarks, _ in
+        CLGeocoder().reverseGeocodeLocation(location, preferredLocale: Self.geocodeLocale) { [weak self] placemarks, _ in
             guard let self, let mark = placemarks?.first else { return }
             let name = mark.locality ?? mark.subLocality ?? mark.name
             guard let name, !name.isEmpty else { return }
@@ -1088,7 +1088,7 @@ final class TripManager: ObservableObject {
         // Skip network if offline
         if CacheManager.shared.isOffline { return }
 
-        CLGeocoder().reverseGeocodeLocation(startLoc) { [weak self] startPMs, _ in
+        CLGeocoder().reverseGeocodeLocation(startLoc, preferredLocale: Self.geocodeLocale) { [weak self] startPMs, _ in
             let startName = Self.localityName(from: startPMs?.first)
             let startRegion = Self.regionName(from: startPMs?.first)
 
@@ -1122,7 +1122,7 @@ final class TripManager: ObservableObject {
                 }
 
                 // A → B route — geocode end point
-                CLGeocoder().reverseGeocodeLocation(endLoc) { [weak self] endPMs, _ in
+                CLGeocoder().reverseGeocodeLocation(endLoc, preferredLocale: Self.geocodeLocale) { [weak self] endPMs, _ in
                     let endName = Self.localityName(from: endPMs?.first)
 
                     Task { @MainActor [weak self] in
@@ -1141,6 +1141,12 @@ final class TripManager: ObservableObject {
             }
         }
     }
+
+    /// Названия мест — на языке ПРИЛОЖЕНИЯ, а не системы (17 ноября 2026).
+    /// Без этого телефон с английской системой и русским TripTrack писал в
+    /// заголовки «Krasnodar», а русский поиск по «Истории» их не находил.
+    /// Записанное раньше остаётся как было: заголовок — уже история.
+    static var geocodeLocale: Locale { LanguageManager.currentLanguage.locale }
 
     private static func localityName(from placemark: CLPlacemark?) -> String? {
         placemark?.locality ?? placemark?.subAdministrativeArea ?? placemark?.administrativeArea
@@ -1188,7 +1194,7 @@ final class TripManager: ObservableObject {
         }
 
         let location = CLLocation(latitude: first.latitude, longitude: first.longitude)
-        CLGeocoder().reverseGeocodeLocation(location) { [weak self] placemarks, _ in
+        CLGeocoder().reverseGeocodeLocation(location, preferredLocale: Self.geocodeLocale) { [weak self] placemarks, _ in
             let adminArea = placemarks?.first?.administrativeArea
             let locality = Self.localityName(from: placemarks?.first)
 

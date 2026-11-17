@@ -175,7 +175,8 @@ final class ManualTripModel: ObservableObject {
     /// его отсутствие не мешает: координата уже есть, а подпись — украшение.
     func point(at coordinate: CLLocationCoordinate2D) async -> ManualTripPoint {
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-        let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first
+        let placemark = try? await CLGeocoder().reverseGeocodeLocation(
+            location, preferredLocale: TripManager.geocodeLocale).first
         let name = placemark?.name ?? placemark?.locality ?? placemark?.administrativeArea
         return ManualTripPoint(name: name ?? "", coordinate: coordinate, locality: placemark?.locality)
     }
