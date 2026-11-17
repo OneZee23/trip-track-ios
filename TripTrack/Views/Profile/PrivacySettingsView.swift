@@ -238,7 +238,9 @@ struct PrivacySettingsView: View {
     }
 
     private func edgeValue(_ l: LanguageManager.Language) -> String {
-        guard let metres = privacySettings.edgeMetres else { return AppStrings.privacyEdgeNever(l) }
+        // «Не скрывать» сохраняется нулём (вопрос, онбординг и этот же экран
+        // пишут 0), и «0 м» здесь читалось бы как настройка, а не её отсутствие.
+        guard let metres = privacySettings.edgeMetres, metres > 0 else { return AppStrings.privacyEdgeNever(l) }
         return Measure.radius(metres: Double(metres), unit: distanceUnit, lang: l)
     }
 
