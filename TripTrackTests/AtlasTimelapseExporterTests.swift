@@ -51,7 +51,10 @@ final class AtlasTimelapseExporterTests: XCTestCase {
         XCTAssertGreaterThan(head.r, head.b + 40, "голова линии горит терракотой")
         XCTAssertLessThan(middle.luminance(atX: 0.75, y: routeY), 130, "впереди головы ещё мгла")
         let finished = try await frame(of: asset, at: Double(counts.reveal + counts.hold / 2) / 30)
-        XCTAssertGreaterThan(finished.luminance(atX: 0.75, y: routeY), 170, "коридор открыт до конца")
+        // Чуть в стороне от линии: на ней самой лежит жилка, как на «Атласе».
+        XCTAssertGreaterThan(finished.luminance(atX: 0.75, y: routeY + 0.008), 170, "коридор открыт до конца")
+        let vein = finished.rgb(atX: 0.75, y: routeY)
+        XCTAssertGreaterThan(vein.r, vein.b + 40, "по открытому идёт жилка")
         XCTAssertLessThan(finished.luminance(atX: 0.75, y: 1 - routeY), 130,
                           "зеркально маршруту мгла цела: туман не перевёрнут")
         let card = try await frame(of: asset, at: expected - 1.0 / 30)

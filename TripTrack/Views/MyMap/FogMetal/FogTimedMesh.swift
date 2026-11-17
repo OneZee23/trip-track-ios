@@ -17,6 +17,8 @@ struct FogTimedMesh {
     /// Уровни детали для экрана, от полного к грубому: `minLength` — сколько
     /// точек карты отрезок обязан пройти, прежде чем точку оставят.
     let levels: [Level]
+    /// Жилка проявления — только впервые открытое (`veinLines`), уровни те же.
+    let veinLevels: [Level]
     let spans: [Span]
     let totalKm: Double
 
@@ -37,6 +39,12 @@ struct FogTimedMesh {
     func chunks(mapPointsPerPoint: Double, halfWidthPoints: Double) -> [FogTimedChunk] {
         let allowed = 0.5 * halfWidthPoints * mapPointsPerPoint
         return levels.last(where: { $0.minLength <= allowed })?.chunks ?? chunks
+    }
+
+    /// Куски жилки на этом масштабе — по тому же правилу, что у тумана.
+    func veinChunks(mapPointsPerPoint: Double, halfWidthPoints: Double) -> [FogTimedChunk] {
+        let allowed = 0.5 * halfWidthPoints * mapPointsPerPoint
+        return veinLevels.last(where: { $0.minLength <= allowed })?.chunks ?? []
     }
 
     var isEmpty: Bool { chunks.isEmpty }
@@ -62,7 +70,9 @@ struct FogTimedMesh {
             if $0.startDate != $1.startDate { return $0.startDate < $1.startDate }
             return $0.id.uuidString < $1.id.uuidString
         }
-        guard !ordered.isEmpty else { return FogTimedMesh(chunks: [], levels: [], spans: [], totalKm: 0) }
+        guard !ordered.isEmpty else {
+            return FogTimedMesh(chunks: [], levels: [], veinLevels: [], spans: [], totalKm: 0)
+        }
 
         let lengths = ordered.map(routeLength)
         let totalMetres = lengths.reduce(0, +)
@@ -82,10 +92,71 @@ struct FogTimedMesh {
                               t0: Float(spanStart), t1: Float(spanEnd), km: lengths[tripIndex] / 1000))
         }
 
+        let timed = ordered.indices.map { index in
+            timedRuns(ordered[index], span: spans[index], metres: lengths[index])
+        }
+        // Туман и жилка независимы: жилке нужна сборка открытого по всей библиотеке, и
+        // ждать её туману незачем.
         var levels: [Level] = []
-        for minLength in levelLengths {
-            let chunks = makeChunks(trips: ordered, spans: spans, lengths: lengths,
-                                    minLength: minLength, device: device)
+        var veinLevels: [Level] = []
+        DispatchQueue.concurrentPerform(iterations: 2) { part in
+            if part == 0 {
+                levels = makeLevels(lines: timed.flatMap { $0 }, device: device)
+            } else {
+                veinLevels = makeLevels(lines: veinLines(trips: ordered, timed: timed), device: device)
+            }
+        }
+        return FogTimedMesh(chunks: levels.first?.chunks ?? [], levels: levels, veinLevels: veinLevels,
+                            spans: spans, totalKm: totalMetres / 1000)
+    }
+
+    /// Пороги уровней в точках карты (на широте Краснодара ~9,5 точки на метр):
+    /// полная детализация, затем примерно 50 м, 200 м, 850 м, 3,4 км и 14 км.
+    static let levelLengths: [Double] = [0, 512, 2_048, 8_192, 32_768, 131_072]
+
+    /// Точка линии и её время на шкале проявления.
+    struct TimedPoint {
+        let coordinate: CLLocationCoordinate2D
+        let point: MKMapPoint
+        let t: Double
+    }
+
+    /// Прогоны поездки с временем каждой точки: время — от пройденного пути, поэтому
+    /// голова идёт по дороге ровно, а не скачет по редким точкам трассы. Точка, в
+    /// которой поездка не сдвинулась, пропускается.
+    private static func timedRuns(_ trip: FogTimelineTrip, span: Span, metres: Double) -> [[TimedPoint]] {
+        guard metres > 0 else { return [] }
+        let spanStart = Double(span.t0), spanEnd = Double(span.t1)
+        func time(_ travelled: Double) -> Double {
+            spanStart + (travelled / metres) * (spanEnd - spanStart)
+        }
+        var travelled: Double = 0
+        var runs: [[TimedPoint]] = []
+        for run in trip.runs where run.count > 1 {
+            var line = [TimedPoint(coordinate: run[0], point: MKMapPoint(run[0]), t: time(travelled))]
+            var previous = run[0]
+            for coordinate in run.dropFirst() {
+                let distance = GeometryUtils.haversineDistance(previous, coordinate)
+                previous = coordinate
+                guard distance > 0, distance.isFinite else { continue }
+                travelled += distance
+                line.append(TimedPoint(coordinate: coordinate, point: MKMapPoint(coordinate),
+                                       t: time(travelled)))
+            }
+            if line.count > 1 { runs.append(line) }
+        }
+        return runs
+    }
+
+    private static func makeLevels(lines: [[TimedPoint]], device: MTLDevice) -> [Level] {
+        var built = [[FogTimedChunk]](repeating: [], count: levelLengths.count)
+        built.withUnsafeMutableBufferPointer { slots in
+            DispatchQueue.concurrentPerform(iterations: levelLengths.count) { index in
+                slots[index] = makeChunks(lines: lines, minLength: levelLengths[index], device: device)
+            }
+        }
+        var levels: [Level] = []
+        for (minLength, chunks) in zip(levelLengths, built) {
             // Уровень, который почти ничего не прорядил, — та же цена на кадр
             // и лишняя память: пропускается.
             if let previous = levels.last,
@@ -94,20 +165,86 @@ struct FogTimedMesh {
             }
             levels.append(Level(minLength: minLength, chunks: chunks))
         }
-        return FogTimedMesh(chunks: levels.first?.chunks ?? [], levels: levels, spans: spans,
-                            totalKm: totalMetres / 1000)
+        return levels
     }
 
-    /// Пороги уровней в точках карты (на широте Краснодара ~9,5 точки на метр):
-    /// полная детализация, затем примерно 50 м, 200 м, 850 м, 3,4 км и 14 км.
-    static let levelLengths: [Double] = [0, 512, 2_048, 8_192, 32_768, 131_072]
+    /// Жилка — только то, что поездка открыла ВПЕРВЫЕ, тем же «застолбить и отрезать»
+    /// (`RevealBuilder`), которым собирается открытое «Атласа». Иначе шестьдесят
+    /// проездов по одной улице дали бы шестьдесят ниток, разъехавшихся шумом GPS в
+    /// кляксу, а законченное проявление разошлось бы с «Атласом», где улица одна.
+    ///
+    /// Решение «рисовать» принимает сборка «Атласа», а линия остаётся СВОЕЙ: отрезок
+    /// поездки идёт в жилку, если задевает ячейку, по которой прошёл её прогон. Так
+    /// у каждой точки остаётся точное время, и голова жилки не расходится с туманом.
+    private static func veinLines(trips: [FogTimelineTrip], timed: [[[TimedPoint]]]) -> [[TimedPoint]] {
+        var claimed: [String: Set<RevealGrid.Cell>] = [:]
+        var lines: [[TimedPoint]] = []
+        for (index, trip) in trips.enumerated() {
+            let coords = trip.runs.flatMap { $0 }
+            guard coords.count > 1 else { continue }
+            let patches = RevealBuilder.patches(for: coords) { claimed[$0] ?? [] }
+            var drawn = Set<PlacedCell>()
+            for (key, patch) in patches {
+                claimed[key, default: []].formUnion(patch.cells)
+                for run in patch.runs {
+                    RevealGrid.walkCells(run) { cell, point in
+                        drawn.insert(PlacedCell(tile: RevealGrid.tileIndex(for: point), cell: cell))
+                    }
+                }
+            }
+            guard !drawn.isEmpty else { continue }
+            for run in timed[index] {
+                var line: [TimedPoint] = []
+                for (a, b) in zip(run, run.dropFirst()) {
+                    guard touches(a.coordinate, b.coordinate, drawn) else {
+                        if line.count > 1 { lines.append(line) }
+                        line = []
+                        continue
+                    }
+                    if line.isEmpty { line.append(a) }
+                    line.append(b)
+                }
+                if line.count > 1 { lines.append(line) }
+            }
+        }
+        return lines
+    }
+
+    /// Ячейка с тайлом: номер ячейки по долготе считается от шага своего тайла, и без
+    /// тайла две разные ячейки на стыке полос могли бы совпасть номерами.
+    private struct PlacedCell: Hashable {
+        let tile: RevealGrid.TileIndex
+        let cell: RevealGrid.Cell
+    }
+
+    /// Задевает ли отрезок нарисованную ячейку — тем же шагом в треть ячейки, что и
+    /// `RevealGrid.walkCells`, и с тем же отказом от прыжков длиннее его предела.
+    private static func touches(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D,
+                                _ drawn: Set<PlacedCell>) -> Bool {
+        let tile = RevealGrid.tileIndex(for: a)
+        let span = max(abs(b.latitude - a.latitude) / RevealGrid.cellDegrees,
+                       abs(b.longitude - a.longitude) / RevealGrid.lonDegrees(inTile: tile))
+        guard span.isFinite, span <= RevealGrid.maxSegmentCells else { return false }
+        let steps = max(1, min(4096, Int((span / RevealGrid.sampleStep).rounded(.up))))
+        for step in 0...steps {
+            let fraction = Double(step) / Double(steps)
+            let point = CLLocationCoordinate2D(
+                latitude: a.latitude + (b.latitude - a.latitude) * fraction,
+                longitude: a.longitude + (b.longitude - a.longitude) * fraction)
+            let here = RevealGrid.tileIndex(for: point)
+            if drawn.contains(PlacedCell(tile: here, cell: RevealGrid.cell(for: point, in: here))) {
+                return true
+            }
+        }
+        return false
+    }
 
     /// Отрезки одного уровня: точка остаётся, когда от последней оставленной
     /// пройдено не меньше `minLength` точек карты (и всегда — конец прогона).
     /// Время отрезка — от пройденного пути до его концов, тот же счёт, что у
     /// полной детализации, поэтому порог проявления на всех уровнях один.
-    private static func makeChunks(trips: [FogTimelineTrip], spans: [Span], lengths: [Double],
-                                   minLength: Double, device: MTLDevice) -> [FogTimedChunk] {
+    private static func makeChunks(lines: [[TimedPoint]], minLength: Double,
+                                   device: MTLDevice) -> [FogTimedChunk] {
         var segmentsByChunk: [SIMD2<Int32>: [FogTimedSegment]] = [:]
         var boundsByChunk: [SIMD2<Int32>: MKMapRect] = [:]
 
@@ -127,31 +264,15 @@ struct FogTimedMesh {
             boundsByChunk[key] = boundsByChunk[key].map { $0.union(box) } ?? box
         }
 
-        for (tripIndex, trip) in trips.enumerated() {
-            let routeMetres = lengths[tripIndex]
-            guard routeMetres > 0 else { continue }
-            let span = spans[tripIndex]
-            let spanStart = Double(span.t0), spanEnd = Double(span.t1)
-            func time(_ travelled: Double) -> Double {
-                spanStart + (travelled / routeMetres) * (spanEnd - spanStart)
-            }
-            var travelled: Double = 0
-            for run in trip.runs where run.count > 1 {
-                var previous = run[0]
-                var kept = MKMapPoint(run[0])
-                var keptTravelled = travelled
-                for (index, coordinate) in run.enumerated().dropFirst() {
-                    let distance = GeometryUtils.haversineDistance(previous, coordinate)
-                    previous = coordinate
-                    guard distance > 0, distance.isFinite else { continue }
-                    travelled += distance
-                    let point = MKMapPoint(coordinate)
-                    let isLast = index == run.count - 1
-                    guard isLast || hypot(point.x - kept.x, point.y - kept.y) >= minLength else { continue }
-                    emit(from: kept, to: point, t0: time(keptTravelled), t1: time(travelled))
-                    kept = point
-                    keptTravelled = travelled
-                }
+        for line in lines where line.count > 1 {
+            var kept = line[0]
+            for index in line.indices.dropFirst() {
+                let next = line[index]
+                let isLast = index == line.count - 1
+                guard isLast || hypot(next.point.x - kept.point.x, next.point.y - kept.point.y) >= minLength
+                else { continue }
+                emit(from: kept.point, to: next.point, t0: kept.t, t1: next.t)
+                kept = next
             }
         }
 

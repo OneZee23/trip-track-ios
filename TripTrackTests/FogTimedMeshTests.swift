@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import Metal
 import XCTest
 @testable import TripTrack
@@ -98,6 +99,89 @@ final class FogTimedMeshTests: XCTestCase {
 
         XCTAssertEqual(mesh.totalKm, expected / 1_000, accuracy: 0.000001)
         XCTAssertEqual(mesh.spans.first?.km ?? 0, expected / 1_000, accuracy: 0.000001)
+    }
+
+    /// Второй проезд по той же улице (шум GPS в десять метров) жилки не даёт: на
+    /// «Атласе» улица одна, и законченное проявление обязано показать то же самое.
+    func testVeinDrawsARepeatedRoadOnce() throws {
+        let device = try metalDevice()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = road(latitude: 45, from: 38, to: 38.01)
+        let again = road(latitude: 45.00009, from: 38, to: 38.01)
+        let mesh = FogTimedMesh.build(trips: [
+            FogTimelineTrip(id: uuid(1), startDate: date, runs: [first]),
+            FogTimelineTrip(id: uuid(2), startDate: date.addingTimeInterval(60), runs: [again])
+        ], device: device)
+
+        let fog = length(of: mesh.levels.first?.chunks ?? [])
+        let vein = length(of: mesh.veinLevels.first?.chunks ?? [])
+        XCTAssertEqual(fog, 2 * vein, accuracy: 0.1 * vein, "туман открывает обе нитки")
+        XCTAssertEqual(vein, length(of: [first]), accuracy: 0.05 * vein, "жилка — одна улица")
+        let secondSpan = try XCTUnwrap(mesh.spans.last)
+        XCTAssertFalse(segments(of: mesh.veinLevels.first?.chunks ?? []).contains { $0.t0 >= secondSpan.t0 },
+                       "повтор не рисуется")
+    }
+
+    /// Новая дорога второй поездки рисуется, и время у неё — второй поездки.
+    func testVeinDrawsTheNewRoadOfALaterTrip() throws {
+        let device = try metalDevice()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = road(latitude: 45, from: 38, to: 38.01)
+        let elsewhere = road(latitude: 45.02, from: 38, to: 38.01)
+        let mesh = FogTimedMesh.build(trips: [
+            FogTimelineTrip(id: uuid(1), startDate: date, runs: [first]),
+            FogTimelineTrip(id: uuid(2), startDate: date.addingTimeInterval(60), runs: [elsewhere])
+        ], device: device)
+
+        let secondSpan = try XCTUnwrap(mesh.spans.last)
+        let later = segments(of: mesh.veinLevels.first?.chunks ?? []).filter { $0.t0 >= secondSpan.t0 }
+        XCTAssertFalse(later.isEmpty)
+        XCTAssertEqual(Double(later.map { hypot($0.p1.x - $0.p0.x, $0.p1.y - $0.p0.y) }.reduce(0, +)),
+                       length(of: [elsewhere]), accuracy: 0.05 * length(of: [elsewhere]))
+    }
+
+    /// Жилка грубеет с масштабом тем же правилом, что туман: иначе на масштабе страны
+    /// она перерисовывала бы одно место десятки раз за кадр (находка 1 QA 16 ноября).
+    func testVeinThinsOutWithZoomLikeTheFog() throws {
+        let device = try metalDevice()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let long = road(latitude: 45, from: 38, to: 38.5, count: 2_000)
+        let mesh = FogTimedMesh.build(
+            trips: [FogTimelineTrip(id: uuid(1), startDate: date, runs: [long])], device: device)
+        let street = mesh.veinChunks(mapPointsPerPoint: 10, halfWidthPoints: 4)
+        let country = mesh.veinChunks(mapPointsPerPoint: 20_000, halfWidthPoints: 4)
+
+        XCTAssertGreaterThan(count(street), 10 * count(country))
+        XCTAssertGreaterThan(count(country), 0)
+    }
+
+    private func road(latitude: Double, from: Double, to: Double,
+                      count: Int = 40) -> [CLLocationCoordinate2D] {
+        (0..<count).map { index in
+            CLLocationCoordinate2D(latitude: latitude,
+                                   longitude: from + (to - from) * Double(index) / Double(count - 1))
+        }
+    }
+
+    private func length(of chunks: [FogTimedChunk]) -> Double {
+        Double(segments(of: chunks).map { hypot($0.p1.x - $0.p0.x, $0.p1.y - $0.p0.y) }.reduce(0, +))
+    }
+
+    private func length(of lines: [[CLLocationCoordinate2D]]) -> Double {
+        lines.reduce(0) { total, line in
+            total + zip(line, line.dropFirst()).reduce(0) { sum, pair in
+                let a = MKMapPoint(pair.0), b = MKMapPoint(pair.1)
+                return sum + hypot(b.x - a.x, b.y - a.y)
+            }
+        }
+    }
+
+    private func segments(of chunks: [FogTimedChunk]) -> [FogTimedSegment] {
+        chunks.flatMap(readSegments)
+    }
+
+    private func count(_ chunks: [FogTimedChunk]) -> Int {
+        chunks.reduce(0) { $0 + $1.count }
     }
 
     private func trip(id: UUID, date: Date, offset: Double,

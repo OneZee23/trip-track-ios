@@ -111,7 +111,8 @@ enum FogOffscreen {
                             palette: FogVeilPainter.Palette,
                             carve: FogCarveWindow? = nil,
                             cells: Bool = false,
-                            reduceMotion: Bool = false) -> CGImage? {
+                            reduceMotion: Bool = false,
+                            vein: Bool = true) -> CGImage? {
         guard let params = params(rect: rect, sizePoints: sizePoints, scale: scale,
                                   palette: palette, carve: carve, cells: cells),
               let device = MTLCreateSystemDefaultDevice(),
@@ -137,7 +138,7 @@ enum FogOffscreen {
             ? FogTimeline(cutoff: timeline.cutoff, glowWindow: timeline.glowWindow, glowGain: 0)
             : timeline
         encoder.encodeTimed(mesh: mesh, timeline: frameTimeline, params: params,
-                            coverage: coverage, target: pass, into: buffer)
+                            coverage: coverage, target: pass, into: buffer, vein: vein)
         buffer.commit()
         buffer.waitUntilCompleted()
         return image(from: target)

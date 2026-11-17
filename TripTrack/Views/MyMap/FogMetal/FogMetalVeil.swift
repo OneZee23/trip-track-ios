@@ -271,6 +271,7 @@ final class FogMetalVeil: MTKView {
     /// движения камеры, и «Атлас» остался бы без тумана.
     @objc private func handleMemoryWarning() {
         coverage = nil
+        encoder.releaseScratchTextures()
         forgetFrame()
     }
 

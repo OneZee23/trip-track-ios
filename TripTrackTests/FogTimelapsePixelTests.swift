@@ -10,6 +10,8 @@ final class FogTimelapsePixelTests: XCTestCase {
     private let palette = FogVeilPainter.Palette.night
     private let centre = MKMapPoint(CLLocationCoordinate2D(latitude: 45.03, longitude: 38.97))
 
+    /// Туман законченного проявления — байт в байт туман «Атласа». Жилку здесь снимают:
+    /// на «Атласе» она живёт отдельным слоем (`FogVeilVein`), а не в этом кадре.
     func testFinishedTimedFrameMatchesOriginalEncoderByteForByte() throws {
         try requireMetal()
         let rect = mapRect(metresPerPoint: 10)
@@ -22,7 +24,7 @@ final class FogTimelapsePixelTests: XCTestCase {
             layer: oldLayer, rect: rect, sizePoints: size, scale: scale, palette: palette))
         let timedImage = try XCTUnwrap(FogOffscreen.renderTimed(
             mesh: timedMesh, timeline: FogTimeline(cutoff: 1, glowWindow: 0.1, glowGain: 0),
-            rect: rect, sizePoints: size, scale: scale, palette: palette))
+            rect: rect, sizePoints: size, scale: scale, palette: palette, vein: false))
 
         XCTAssertEqual(bytes(timedImage), bytes(oldImage))
     }
@@ -34,8 +36,82 @@ final class FogTimelapsePixelTests: XCTestCase {
         let mesh = timedMesh(coords)
         let pixels = try render(mesh, cutoff: 0.5, glow: 0)
 
-        XCTAssertLessThan(pixels.alpha(atX: 85, y: 100), 0.02)
+        // В шести точках от линии: на самой линии лежит жилка.
+        XCTAssertLessThan(pixels.alpha(atX: 85, y: 106), 0.02)
         XCTAssertGreaterThan(pixels.alpha(atX: 220, y: 100), Double(palette.alpha) - 0.01)
+    }
+
+    /// Жилка набирается вместе с порогом: на открытой половине она есть, на закрытой
+    /// кадр тот же, что без неё. Светлый «Туман» — там без жилки конец проявления был
+    /// бледной полосой на бледной карте (находка 16 QA 16 ноября).
+    func testVeinFollowsTheCutoff() throws {
+        try requireMetal()
+        let rect = mapRect(metresPerPoint: 10)
+        let mesh = timedMesh(route(in: rect, count: 21))
+        let timeline = FogTimeline(cutoff: 0.5, glowWindow: 0.05, glowGain: 0)
+        func frame(vein: Bool) throws -> FogPixels {
+            let image = try XCTUnwrap(FogOffscreen.renderTimed(
+                mesh: mesh, timeline: timeline, rect: rect, sizePoints: size, scale: scale,
+                palette: .mist, vein: vein))
+            return try XCTUnwrap(FogPixels(image: image, scale: scale))
+        }
+        let withVein = try frame(vein: true)
+        let without = try frame(vein: false)
+        let opened = CGPoint(x: 85, y: 100)
+        let closed = CGPoint(x: 220, y: 100)
+
+        XCTAssertLessThan(without.alpha(atPoint: opened), 0.02)
+        XCTAssertGreaterThan(withVein.alpha(atPoint: opened), 0.85)
+        XCTAssertTrue(withVein.pixel(atPoint: closed) == without.pixel(atPoint: closed),
+                      "впереди порога жилки нет")
+    }
+
+    /// Цвета и порядок проходов — у `FogVeilVein`: сердцевина на 0.9 поверх светлой
+    /// обводки. Иначе «Атлас» после проявления показал бы другую линию.
+    func testVeinUsesTheAtlasColours() throws {
+        try requireMetal()
+        let rect = mapRect(metresPerPoint: 10)
+        let mesh = timedMesh(route(in: rect, count: 21))
+        let image = try XCTUnwrap(FogOffscreen.renderTimed(
+            mesh: mesh, timeline: FogTimeline(cutoff: 1, glowWindow: 0.05, glowGain: 0),
+            rect: rect, sizePoints: size, scale: scale, palette: .mist))
+        let pixel = try XCTUnwrap(FogPixels(image: image, scale: scale)).pixel(atPoint: CGPoint(x: 85, y: 100))
+
+        let colours = RouteVeinRenderer.resolvedColors(palette: .mist)
+        var core: (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) = (0, 0, 0, 0)
+        var casing: (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) = (0, 0, 0, 0)
+        _ = colours.network.getRed(&core.r, green: &core.g, blue: &core.b, alpha: &core.a)
+        _ = try XCTUnwrap(colours.networkCasing).getRed(&casing.r, green: &casing.g,
+                                                        blue: &casing.b, alpha: &casing.a)
+        let coreAlpha: CGFloat = 0.9
+        let under = casing.a * (1 - coreAlpha)
+        func byte(_ value: CGFloat) -> Double { Double(value * 255) }
+        XCTAssertEqual(Double(pixel.red), byte(core.r * coreAlpha + casing.r * under), accuracy: 3)
+        XCTAssertEqual(Double(pixel.green), byte(core.g * coreAlpha + casing.g * under), accuracy: 3)
+        XCTAssertEqual(Double(pixel.blue), byte(core.b * coreAlpha + casing.b * under), accuracy: 3)
+        XCTAssertEqual(Double(pixel.alpha), byte(coreAlpha + under), accuracy: 3)
+    }
+
+    /// Свечение головы не шире коридора на его экранном полу: на улице коридор держит
+    /// пятьдесят метров, и голова шириной с него читалась пятном (находка 16).
+    func testGlowStaysNarrowAtStreetZoom() throws {
+        try requireMetal()
+        let rect = mapRect(metresPerPoint: 0.5)
+        let mesh = timedMesh(route(in: rect, count: 21))
+        let image = try XCTUnwrap(FogOffscreen.renderTimed(
+            mesh: mesh, timeline: FogTimeline(cutoff: 0.5, glowWindow: 0.05, glowGain: 1),
+            rect: rect, sizePoints: size, scale: scale, palette: palette, vein: false))
+        let plain = try XCTUnwrap(FogOffscreen.renderTimed(
+            mesh: mesh, timeline: FogTimeline(cutoff: 0.5, glowWindow: 0.05, glowGain: 0),
+            rect: rect, sizePoints: size, scale: scale, palette: palette, vein: false))
+        let glow = try XCTUnwrap(FogPixels(image: image, scale: scale))
+        let none = try XCTUnwrap(FogPixels(image: plain, scale: scale))
+        let ceiling = FogVeilRenderer.haloHalfWidthPoints * 1.3
+        let outside = CGPoint(x: 140, y: 100 + ceiling + 2)
+
+        XCTAssertFalse(glow.pixel(atPoint: CGPoint(x: 140, y: 100)) == none.pixel(atPoint: CGPoint(x: 140, y: 100)))
+        XCTAssertTrue(glow.pixel(atPoint: outside) == none.pixel(atPoint: outside),
+                      "за полом коридора свечения нет")
     }
 
     func testGlowChangesOnlyPixelsNearTheCurrentHead() throws {
@@ -92,8 +168,9 @@ final class FogTimelapsePixelTests: XCTestCase {
         let tail = try frame(FogTimeline(cutoff: 1, glowWindow: 0.9999, glowGain: 0.5))
         let flash = try frame(FogTimeline(cutoff: 1, glowWindow: 0.9999, glowGain: 0.5,
                                           glowFloor: 1))
-        let start = CGPoint(x: 30, y: 100)
-        let end = CGPoint(x: 270, y: 100)
+        // В восьми точках от линии: на самой линии лежит жилка, а здесь светит только вспышка.
+        let start = CGPoint(x: 30, y: 108)
+        let end = CGPoint(x: 270, y: 108)
 
         XCTAssertGreaterThan(flash.alpha(atPoint: start), 0.3)
         XCTAssertEqual(flash.alpha(atPoint: start), flash.alpha(atPoint: end), accuracy: 0.02)

@@ -146,9 +146,28 @@ final class FogFrameEncoder {
         let coverage: MTLRenderPipelineState
         let glowCoverage: MTLRenderPipelineState
         let glowComposite: MTLRenderPipelineState
+        let veinCoverage: MTLRenderPipelineState
+        let veinComposite: MTLRenderPipelineState
     }
     /// Покрытие свечения головы таймлапса: заводится лениво под размер кадра.
     private var glowTexture: MTLTexture?
+    /// Покрытие жилки: r — сердцевина, g — обводка, b — ореол. Лениво, как у свечения.
+    private var veinTexture: MTLTexture?
+
+    /// Совпадать с `FogVeinWidths` в шейдере байт в байт.
+    private struct VeinWidths {
+        var core: Float
+        var casing: Float
+        var halo: Float
+        var aa: Float
+    }
+
+    /// Совпадать с `FogVeinComposite` в шейдере байт в байт.
+    private struct VeinComposite {
+        var core: SIMD4<Float>
+        var casing: SIMD4<Float>
+        var halo: SIMD4<Float>
+    }
 
     /// Совпадать с `FogGlowComposite` в шейдере байт в байт.
     private struct GlowComposite {
@@ -225,11 +244,40 @@ final class FogFrameEncoder {
         glowComposite.colorAttachments[0].sourceAlphaBlendFactor = .one
         glowComposite.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
 
+        // Жилка рисуется тем же отрезком до порога, что и туман, — своим фрагментом в
+        // своё покрытие из трёх полос.
+        let veinCoverage = MTLRenderPipelineDescriptor()
+        veinCoverage.vertexFunction = library.makeFunction(name: "fog_coverage_vertex_timed")
+        veinCoverage.fragmentFunction = library.makeFunction(name: "fog_vein_coverage_fragment")
+        veinCoverage.colorAttachments[0].pixelFormat = Self.veinFormat
+        veinCoverage.colorAttachments[0].isBlendingEnabled = true
+        veinCoverage.colorAttachments[0].rgbBlendOperation = .max
+        veinCoverage.colorAttachments[0].alphaBlendOperation = .max
+        veinCoverage.colorAttachments[0].sourceRGBBlendFactor = .one
+        veinCoverage.colorAttachments[0].destinationRGBBlendFactor = .one
+        veinCoverage.colorAttachments[0].sourceAlphaBlendFactor = .one
+        veinCoverage.colorAttachments[0].destinationAlphaBlendFactor = .one
+
+        let veinComposite = MTLRenderPipelineDescriptor()
+        veinComposite.vertexFunction = library.makeFunction(name: "fog_composite_vertex")
+        veinComposite.fragmentFunction = library.makeFunction(name: "fog_vein_composite_fragment")
+        veinComposite.colorAttachments[0].pixelFormat = Self.targetFormat
+        veinComposite.colorAttachments[0].isBlendingEnabled = true
+        veinComposite.colorAttachments[0].rgbBlendOperation = .add
+        veinComposite.colorAttachments[0].alphaBlendOperation = .add
+        veinComposite.colorAttachments[0].sourceRGBBlendFactor = .one
+        veinComposite.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        veinComposite.colorAttachments[0].sourceAlphaBlendFactor = .one
+        veinComposite.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+
         guard let coverage = try? device.makeRenderPipelineState(descriptor: timedCoverage),
               let glow = try? device.makeRenderPipelineState(descriptor: glowCoverage),
-              let composite = try? device.makeRenderPipelineState(descriptor: glowComposite)
+              let composite = try? device.makeRenderPipelineState(descriptor: glowComposite),
+              let vein = try? device.makeRenderPipelineState(descriptor: veinCoverage),
+              let veinOver = try? device.makeRenderPipelineState(descriptor: veinComposite)
         else { return nil }
-        return TimedPipelines(coverage: coverage, glowCoverage: glow, glowComposite: composite)
+        return TimedPipelines(coverage: coverage, glowCoverage: glow, glowComposite: composite,
+                              veinCoverage: vein, veinComposite: veinOver)
     }
 
     /// Однобайтовое покрытие и четырёхбайтовая цель. Форматы перечислены
@@ -237,6 +285,8 @@ final class FogFrameEncoder {
     /// экранной вуали и текстура офскрина.
     static let coverageFormat: MTLPixelFormat = .r8Unorm
     static let targetFormat: MTLPixelFormat = .bgra8Unorm
+    /// Три полосы жилки в одном покрытии; четвёртый канал не пишется.
+    static let veinFormat: MTLPixelFormat = .rgba8Unorm
 
     /// Текстура покрытия. Заводит её зовущий, а описание лежит тут: экран
     /// кэширует свою между кадрами, офскрин создаёт на кадр, но описание у
@@ -257,12 +307,19 @@ final class FogFrameEncoder {
         encodeComposite(params: params, coverage: coverage, target: target, into: buffer)
     }
 
+    /// Кадр проявления: туман до порога времени, жилка поверх него и свечение головы.
+    /// `vein: false` — только туман; так его сверяют с кадром обычного «Атласа» байт в
+    /// байт, у которого жилка живёт отдельным слоем (`FogVeilVein`).
     func encodeTimed(mesh: FogTimedMesh, timeline: FogTimeline, params: FogFrameParams,
                      coverage: MTLTexture, target: MTLRenderPassDescriptor,
-                     into buffer: MTLCommandBuffer) {
+                     into buffer: MTLCommandBuffer, vein: Bool = true) {
         encodeTimedCoverage(mesh: mesh, timeline: timeline, params: params,
                             coverage: coverage, into: buffer)
         encodeComposite(params: params, coverage: coverage, target: target, into: buffer)
+        if vein, timeline.cutoff > 0 {
+            encodeVein(mesh: mesh, timeline: timeline, params: params,
+                       size: (coverage.width, coverage.height), target: target, into: buffer)
+        }
         guard timeline.glowGain > 0, timeline.glowWindow > 0,
               let pipelines = timedPipelines,
               let glow = glowTexture(width: coverage.width, height: coverage.height) else { return }
@@ -293,6 +350,108 @@ final class FogFrameEncoder {
         if let texture = glowTexture, texture.width == width, texture.height == height { return texture }
         glowTexture = Self.makeCoverageTexture(device: device, width: width, height: height)
         return glowTexture
+    }
+
+    private func veinTexture(width: Int, height: Int) -> MTLTexture? {
+        if let texture = veinTexture, texture.width == width, texture.height == height { return texture }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.veinFormat, width: max(1, width), height: max(1, height),
+            mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        veinTexture = device.makeTexture(descriptor: descriptor)
+        return veinTexture
+    }
+
+    /// Отдать покрытия свечения и жилки — по нехватке памяти. Следующий кадр проявления
+    /// заведёт их заново.
+    func releaseScratchTextures() {
+        glowTexture = nil
+        veinTexture = nil
+    }
+
+    /// Жилка до порога: те же ширины, цвета и порядок проходов, что у `FogVeilVein` на
+    /// «Атласе», поэтому законченное проявление и сам «Атлас» показывают одну картинку.
+    private func encodeVein(mesh: FogTimedMesh, timeline: FogTimeline, params: FogFrameParams,
+                            size: (width: Int, height: Int), target: MTLRenderPassDescriptor,
+                            into buffer: MTLCommandBuffer) {
+        guard params.viewportPoints.width > 0, params.visible.width > 0,
+              let pipelines = timedPipelines,
+              let texture = veinTexture(width: size.width, height: size.height),
+              let output = target.colorAttachments[0].texture else { return }
+        let colors = RouteVeinRenderer.resolvedColors(palette: params.palette)
+        let coreWidth = Double(RouteVeinRenderer.width(for: params.lod))
+        let casingWidth = colors.networkCasing == nil
+            ? 0 : coreWidth + Double(RouteVeinRenderer.casingExtra)
+        // Ореол не шире коридора × 1.2 — то же правило, что у `FogVeilVein`.
+        let haloWidth = RouteVeinRenderer.halo(for: params.lod)
+            .map { min(Double($0.width), params.halfWidthPoints * 2 * 1.2) } ?? 0
+        var widths = VeinWidths(
+            core: Float(coreWidth / 2), casing: Float(casingWidth / 2), halo: Float(haloWidth / 2),
+            aa: Float(params.viewportPoints.width / max(1, CGFloat(size.width))))
+        let reach = Double(max(widths.core, widths.casing, widths.halo) + widths.aa)
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(pipelines.veinCoverage)
+        let frame = params.frame
+        let rect = params.visible
+        let viewport = SIMD2<Float>(Float(params.viewportPoints.width),
+                                    Float(params.viewportPoints.height))
+        let m = SIMD4<Float>(Float(frame.a), Float(frame.b), Float(frame.c), Float(frame.d))
+        let mapPointsPerPoint = rect.width / Double(params.viewportPoints.width)
+        let needed = rect.insetBy(dx: -reach * mapPointsPerPoint, dy: -reach * mapPointsPerPoint)
+        // Уровень меша — по ширине самой жилки, а не коридора: вершина не реже, чем раз
+        // в её полуширину. Излома на линии в три точки при этом не видно, а капсула
+        // отрезка не длиннее трёх его собственных длин — мельче рубить значит снова
+        // перерисовывать одно место десятки раз за кадр (находка 1 QA 16 ноября).
+        let chunks = mesh.veinChunks(mapPointsPerPoint: mapPointsPerPoint, halfWidthPoints: 2 * reach)
+        for chunk in chunks where chunk.rect.intersects(needed) {
+            let dx = chunk.origin.x - rect.minX
+            let dy = chunk.origin.y - rect.minY
+            let base = Uniforms(
+                m: m,
+                translation: SIMD2<Float>(
+                    Float(Double(frame.origin.x) + Double(frame.a) * dx + Double(frame.c) * dy),
+                    Float(Double(frame.origin.y) + Double(frame.b) * dx + Double(frame.d) * dy)),
+                viewport: viewport,
+                halfWidth: Float(reach),
+                feather: 0)
+            var uniforms = TimedUniforms(base: base, timeline: timeline)
+            encoder.setVertexBuffer(chunk.buffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<TimedUniforms>.stride, index: 1)
+            encoder.setFragmentBytes(&widths, length: MemoryLayout<VeinWidths>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                                   instanceCount: chunk.count)
+        }
+        encoder.endEncoding()
+
+        let over = MTLRenderPassDescriptor()
+        over.colorAttachments[0].texture = output
+        over.colorAttachments[0].loadAction = .load
+        over.colorAttachments[0].storeAction = .store
+        guard let compositeEncoder = buffer.makeRenderCommandEncoder(descriptor: over) else { return }
+        compositeEncoder.setRenderPipelineState(pipelines.veinComposite)
+        compositeEncoder.setFragmentTexture(texture, index: 0)
+        var composite = VeinComposite(
+            core: Self.rgba(colors.network, alpha: 0.9),
+            casing: Self.rgba(colors.networkCasing ?? .clear, alpha: nil),
+            halo: Self.rgba(colors.network,
+                            alpha: RouteVeinRenderer.halo(for: params.lod).map { Float($0.alpha) } ?? 0))
+        compositeEncoder.setFragmentBytes(&composite, length: MemoryLayout<VeinComposite>.stride, index: 0)
+        compositeEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        compositeEncoder.endEncoding()
+    }
+
+    /// Цвет без премультипликации; `alpha: nil` — альфа самого цвета.
+    private static func rgba(_ color: UIColor, alpha: Float?) -> SIMD4<Float> {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, own: CGFloat = 0
+        _ = color.getRed(&red, green: &green, blue: &blue, alpha: &own)
+        return SIMD4<Float>(Float(red), Float(green), Float(blue), alpha ?? Float(own))
     }
 
     /// Терракота действия — цвет фитиля, который съедает туман.
@@ -360,7 +519,12 @@ final class FogFrameEncoder {
                                     Float(params.viewportPoints.height))
         let m = SIMD4<Float>(Float(frame.a), Float(frame.b), Float(frame.c), Float(frame.d))
         let mapPointsPerPoint = rect.width / Double(params.viewportPoints.width)
-        let pad = (params.halfWidthPoints * 1.3 + params.featherPoints) * mapPointsPerPoint
+        // Свечение не шире, чем у коридора на его экранном полу. На улице коридор держит
+        // пятьдесят метров, то есть сотню точек, и голова шириной с него читалась
+        // размытым пятном, а не огнём фитиля (находка 16 QA 16 ноября).
+        let glowHalfWidth = min(params.halfWidthPoints, FogVeilRenderer.haloHalfWidthPoints)
+        let glowFeather = params.featherPoints * glowHalfWidth / max(params.halfWidthPoints, 1e-3)
+        let pad = (glowHalfWidth * 1.3 + glowFeather) * mapPointsPerPoint
         let needed = rect.insetBy(dx: -pad, dy: -pad)
         let colour = Self.accentColour()
         let chunks = mesh.chunks(mapPointsPerPoint: mapPointsPerPoint,
@@ -375,8 +539,8 @@ final class FogFrameEncoder {
                     Float(Double(frame.origin.x) + Double(frame.a) * dx + Double(frame.c) * dy),
                     Float(Double(frame.origin.y) + Double(frame.b) * dx + Double(frame.d) * dy)),
                 viewport: viewport,
-                halfWidth: Float(params.halfWidthPoints),
-                feather: Float(params.featherPoints))
+                halfWidth: Float(glowHalfWidth),
+                feather: Float(glowFeather))
             var uniforms = GlowUniforms(base: base, timeline: timeline, colour: colour)
             encoder.setVertexBuffer(chunk.buffer, offset: 0, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlowUniforms>.stride, index: 1)

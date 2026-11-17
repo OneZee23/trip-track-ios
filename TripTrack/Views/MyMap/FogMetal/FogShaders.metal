@@ -401,3 +401,59 @@ fragment half4 fog_glow_composite_fragment(FullscreenVertex in [[stage_in]],
     half g = glow.sample(linearSampler, in.uv).r * half(c.params.x);
     return half4(half3(c.colour.xyz) * g, g);
 }
+
+// Жилка проявления — та же, что у «Атласа» (`FogVeilVein`): ореол, светлая
+// обводка и сердцевина, только набранная до порога времени. Без неё конец
+// проявления на светлом «Тумане» был бледной полосой на бледной карте, а сам
+// «Атлас» после него показывал линию, которой в ролике не было. Полуширины в
+// ТОЧКАХ; `aa` — пиксель в точках, на нём сглаживается край. Нулевая
+// полуширина значит «этого прохода нет».
+struct FogVeinWidths {
+    float core;
+    float casing;
+    float halo;
+    float aa;
+};
+
+// Три полосы в одно покрытие: r — сердцевина, g — обводка, b — ореол. Смешивание
+// `max`, как у тумана: стык соседних отрезков не даёт бусин ни у одной из трёх.
+fragment half4 fog_vein_coverage_fragment(CoverageVertex in [[stage_in]],
+                                          constant FogVeinWidths &w [[buffer(0)]])
+{
+    float2 pa = in.screen - in.s0;
+    float2 ba = in.s1 - in.s0;
+    float bb = dot(ba, ba);
+    float h = bb > 1e-6 ? clamp(dot(pa, ba) / bb, 0.0, 1.0) : 0.0;
+    float d = length(pa - ba * h);
+    float edge = max(w.aa, 1e-3) * 0.5;
+    half core = w.core > 0.0 ? half(1.0 - smoothstep(w.core - edge, w.core + edge, d)) : 0.0h;
+    half casing = w.casing > 0.0 ? half(1.0 - smoothstep(w.casing - edge, w.casing + edge, d)) : 0.0h;
+    half halo = w.halo > 0.0 ? half(1.0 - smoothstep(w.halo - edge, w.halo + edge, d)) : 0.0h;
+    return half4(core, casing, halo, 0.0h);
+}
+
+// Цвета без премультипликации: rgb и альфа прохода.
+struct FogVeinComposite {
+    float4 core;
+    float4 casing;
+    float4 halo;
+};
+
+// Порядок слоёв тот же, что у `FogVeilVein.strokes`: ореол, поверх обводка, поверх
+// сердцевина. Выход премультиплицирован и ложится поверх мглы `one/oneMinusSrcAlpha`.
+fragment half4 fog_vein_composite_fragment(FullscreenVertex in [[stage_in]],
+                                           texture2d<half> vein [[texture(0)]],
+                                           constant FogVeinComposite &c [[buffer(0)]])
+{
+    constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+    half4 cov = vein.sample(nearest, in.uv);
+    half a = cov.b * half(c.halo.a);
+    half3 rgb = half3(c.halo.rgb) * a;
+    half casing = cov.g * half(c.casing.a);
+    rgb = half3(c.casing.rgb) * casing + rgb * (1.0h - casing);
+    a = casing + a * (1.0h - casing);
+    half core = cov.r * half(c.core.a);
+    rgb = half3(c.core.rgb) * core + rgb * (1.0h - core);
+    a = core + a * (1.0h - core);
+    return half4(rgb, a);
+}
