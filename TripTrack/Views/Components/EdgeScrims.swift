@@ -128,3 +128,18 @@ extension View {
         ))
     }
 }
+
+extension View {
+    /// Без системной дымки у верхнего края прокрутки. Сборка на SDK iOS 27 кладёт её
+    /// сама, и на обложке «Я» в тёмной теме она читалась тёмной полосой под часами
+    /// (находка 17 QA 16 ноября). Под часами у этих экранов уже есть СВОЯ подложка:
+    /// фото, пока лента наверху, и цвет страницы, когда её прокрутили.
+    @ViewBuilder
+    func hidesSystemTopScrollEdge() -> some View {
+        if #available(iOS 26, *) {
+            scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+}

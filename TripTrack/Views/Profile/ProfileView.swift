@@ -454,6 +454,7 @@ struct ProfileView: View {
             }
             .coordinateSpace(name: "ownProfileCover")
             .scrollIndicators(.hidden)
+            .hidesSystemTopScrollEdge()
             .ignoresSafeArea(.container, edges: coverPhotos.photos.isEmpty ? [] : .top)
             .background(c.bg)
             .overlay(alignment: .top) {

@@ -469,6 +469,7 @@ struct PublicProfileView: View {
         // конца никто не доскроллил; профиль кончается всегда, и пустая
         // полоса под последней карточкой была последним, что человек видит.
         .coordinateSpace(name: "publicProfileCover")
+        .hidesSystemTopScrollEdge()
         .ignoresSafeArea(edges: hasCoverPhotos ? [.top, .bottom] : .bottom)
         .background(c.bg)
         .toolbar(.hidden, for: .navigationBar)
