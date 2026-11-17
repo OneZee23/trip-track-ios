@@ -146,7 +146,7 @@ final class TipJarCopyTests: XCTestCase {
 
         let settings = try String(
             contentsOf: root.appendingPathComponent(
-                "TripTrack/Views/Profile/ProfileSettingsSheet.swift"),
+                "TripTrack/Views/Profile/SettingsScreen.swift"),
             encoding: .utf8)
         XCTAssertTrue(settings.contains("settings_support"),
                       "вход в чаевые пропал из листа настроек")

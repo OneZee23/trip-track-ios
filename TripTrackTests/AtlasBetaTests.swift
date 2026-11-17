@@ -40,7 +40,7 @@ final class AtlasBetaTests: XCTestCase {
     /// профиле: второй ящик модель не заводит.
     func testFeedbackRouteReusesTheProfileAddress() {
         let model = AtlasBetaSheetModel.make()
-        XCTAssertEqual(model.feedbackURL, URL(string: "mailto:\(ProfileSettingsSheet.authorEmail)"))
+        XCTAssertEqual(model.feedbackURL, URL(string: "mailto:\(SettingsScreen.authorEmail)"))
     }
 
     /// Маршрута нет (пустой адрес) — кнопки «Написать» в модели тоже нет, и

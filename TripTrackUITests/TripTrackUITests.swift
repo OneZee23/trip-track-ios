@@ -27,6 +27,15 @@ final class TripTrackUITests: XCTestCase {
         att.name = name; att.lifetime = .keepAlways; add(att)
     }
     private var win: XCUIElement { app.windows.firstMatch }
+    /// Назад жестом от левого края, как это делает человек: у общей шапки
+    /// стрелка без своего идентификатора, а координата круга зависит от
+    /// высоты строки состояния.
+    private func popByEdgeSwipe() {
+        let start = win.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        let end = win.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
     private func pt(_ dx: Double, _ dy: Double) -> XCUICoordinate {
         win.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
     }
@@ -551,8 +560,10 @@ final class TripTrackUITests: XCTestCase {
 
         let gear = app.buttons.matching(identifier: "profile_gear").firstMatch
         if gear.waitForExistence(timeout: 2), gear.isHittable {
-            gear.tap(); sleep(2); snap("142_settings_sheet")
-            win.swipeDown(); sleep(1)
+            // С 0.9.6 настройки — страница стека «Я», а не лист: назад
+            // уводит жест от левого края, свайп вниз ничего не закрывает.
+            gear.tap(); sleep(2); snap("142_settings_screen")
+            popByEdgeSwipe(); sleep(1)
         }
 
         let strip = app.descendants(matching: .any)
