@@ -440,10 +440,12 @@ struct SocialFeedCardView: View {
             + Text(" \(AppStrings.minutesUnitShort(lang.language))")
                 .font(small).foregroundColor(c.textSecondary)
         guard h > 0 else { return minutes }
-        return Text("\(h)").font(big).foregroundColor(c.text)
-            + Text(" \(AppStrings.hoursUnitShort(lang.language)) ")
+        let hours = Text("\(h)").font(big).foregroundColor(c.text)
+            + Text(" \(AppStrings.hoursUnitShort(lang.language))")
                 .font(small).foregroundColor(c.textSecondary)
-            + minutes
+        // «4 ч», а не «4 ч 0 мин»: ноль минут ничего не сообщает.
+        guard m > 0 else { return hours }
+        return hours + Text(" ") + minutes
     }
 
     // MARK: - Journey row (S7, 0.6.8)

@@ -188,6 +188,7 @@ struct SocialFeedTrip: Codable, Identifiable, Hashable {
         let hours = totalSeconds / 3600
         let minutes = (totalSeconds % 3600) / 60
         if hours > 0 {
+            guard minutes > 0 else { return "\(hours)\(AppStrings.hoursUnitCompact(lang))" }
             return "\(hours)\(AppStrings.hoursUnitCompact(lang)) \(minutes)\(AppStrings.minutesUnitCompact(lang))"
         }
         return "\(minutes)\(AppStrings.minutesUnitCompact(lang))"

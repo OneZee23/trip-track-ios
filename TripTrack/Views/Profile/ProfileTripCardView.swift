@@ -330,9 +330,12 @@ struct ProfileTripCardView: View {
                 + Text(" \(AppStrings.minutesUnitShort(lang.language))")
                     .font(small).foregroundColor(c.textSecondary)
         }
-        return Text("\(h)").font(big).foregroundColor(c.text)
-            + Text(" \(AppStrings.hoursUnitShort(lang.language)) ")
+        let hours = Text("\(h)").font(big).foregroundColor(c.text)
+            + Text(" \(AppStrings.hoursUnitShort(lang.language))")
                 .font(small).foregroundColor(c.textSecondary)
+        // «3 ч», а не «3 ч 00 мин»: ноль минут ничего не сообщает.
+        guard m > 0 else { return hours }
+        return hours + Text(" ")
             + Text(String(format: "%02d", m)).font(big).foregroundColor(c.text)
             + Text(" \(AppStrings.minutesUnitShort(lang.language))")
                 .font(small).foregroundColor(c.textSecondary)
