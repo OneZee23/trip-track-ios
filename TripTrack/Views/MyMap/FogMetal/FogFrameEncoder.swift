@@ -533,7 +533,7 @@ final class FogFrameEncoder {
         for chunk in chunks where chunk.rect.intersects(needed) {
             let dx = chunk.origin.x - rect.minX
             let dy = chunk.origin.y - rect.minY
-            var base = Uniforms(
+            let base = Uniforms(
                 m: m,
                 translation: SIMD2<Float>(
                     Float(Double(frame.origin.x) + Double(frame.a) * dx + Double(frame.c) * dy),
