@@ -11,7 +11,7 @@
 "NSBluetoothAlwaysUsageDescription" = "TripTrack сапар жазуын автоматты бастау және аяқтау үшін көліктің Bluetooth байланысын анықтайды.";
 
 /* Photo Library: add only — saving share-card to Photos */
-"NSPhotoLibraryAddUsageDescription" = "TripTrack сапар суретін Фотоға сақтайды, сонда оны сторис немесе жазба ретінде бөлісе аласыз.";
+"NSPhotoLibraryAddUsageDescription" = "TripTrack сапар суретін не бейнесін Фотоға сақтайды, сонда оны сторис немесе жазба ретінде бөлісе аласыз.";
 
 /* Photo Library: read — attaching photos to a trip or a vehicle (0.6.4) */
 "NSPhotoLibraryUsageDescription" = "TripTrack сапарға немесе гараждағы көлікке фото қосу үшін фото кітапханаңызды көрсетеді. Сапарды жарияламасаңыз, көлік фотоларын өзгелерге өзіңіз ашпасаңыз немесе бұлттық синхрондауды қоспасаңыз, суреттер құрылғыңызда қалады.";

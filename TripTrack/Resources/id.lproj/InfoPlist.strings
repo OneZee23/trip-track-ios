@@ -11,7 +11,7 @@
 "NSBluetoothAlwaysUsageDescription" = "TripTrack mengenali koneksi Bluetooth ke mobilmu untuk memulai dan mengakhiri perekaman perjalanan secara otomatis.";
 
 /* Photo Library: add only — saving share-card to Photos */
-"NSPhotoLibraryAddUsageDescription" = "TripTrack menyimpan gambar perjalanan ke Foto supaya kamu bisa membagikannya sebagai story atau unggahan.";
+"NSPhotoLibraryAddUsageDescription" = "TripTrack menyimpan gambar atau video perjalanan ke Foto supaya kamu bisa membagikannya sebagai story atau unggahan.";
 
 /* Photo Library: read — attaching photos to a trip or a vehicle (0.6.4) */
 "NSPhotoLibraryUsageDescription" = "TripTrack menampilkan galeri fotomu agar kamu bisa menambahkan foto ke perjalanan atau ke kendaraan di garasi. Foto tetap di perangkatmu kecuali kamu memublikasikan perjalanan, membuka sendiri foto kendaraan untuk orang lain, atau menyalakan sinkronisasi awan.";

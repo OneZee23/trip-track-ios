@@ -11,7 +11,7 @@
 "NSBluetoothAlwaysUsageDescription" = "TripTrack визначає підключення до Bluetooth-пристрою автомобіля, щоб автоматично почати й завершити запис поїздки.";
 
 /* Photo Library: add only — saving share-card to Photos */
-"NSPhotoLibraryAddUsageDescription" = "TripTrack зберігає картинку поїздки у Фото, щоб ви могли опублікувати її в сторіс.";
+"NSPhotoLibraryAddUsageDescription" = "TripTrack зберігає картинку або відео поїздки у Фото, щоб ви могли опублікувати їх у сторіс.";
 
 /* Photo Library: read — attaching photos to a trip or a vehicle (0.6.4) */
 "NSPhotoLibraryUsageDescription" = "TripTrack показує вашу медіатеку, щоб ви могли додати фотографії до поїздки або до машини в гаражі. Знімки залишаються на пристрої, доки ви самі не опублікуєте поїздку, не відкриєте фотографії машини іншим або не ввімкнете хмарну синхронізацію.";

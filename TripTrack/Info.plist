@@ -25,7 +25,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>TripTrack uses the local network to discover services on your Wi-Fi when you opt into developer or beta builds.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>TripTrack saves your trip story image to Photos so you can share it as a story or post.</string>
+	<string>TripTrack saves your trip image or video to Photos so you can share it as a story or post.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

@@ -11,7 +11,7 @@
 "NSBluetoothAlwaysUsageDescription" = "O TripTrack detecta a conexão Bluetooth com o seu carro para começar e encerrar a gravação da viagem automaticamente.";
 
 /* Photo Library: add only — saving share-card to Photos */
-"NSPhotoLibraryAddUsageDescription" = "O TripTrack salva a imagem da viagem em Fotos para você compartilhar como story ou publicação.";
+"NSPhotoLibraryAddUsageDescription" = "O TripTrack salva a imagem ou o vídeo da viagem em Fotos para você compartilhar como story ou publicação.";
 
 /* Photo Library: read — attaching photos to a trip or a vehicle (0.6.4) */
 "NSPhotoLibraryUsageDescription" = "O TripTrack mostra a sua fototeca para que possa juntar fotos a uma viagem ou a um veículo da sua garagem. As fotos ficam no seu dispositivo a menos que publique a viagem, abra você mesmo as fotos do veículo a outras pessoas ou ative a sincronização na nuvem.";

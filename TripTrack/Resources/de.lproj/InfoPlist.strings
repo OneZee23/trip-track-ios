@@ -11,7 +11,7 @@
 "NSBluetoothAlwaysUsageDescription" = "TripTrack erkennt die Bluetooth-Verbindung zu Ihrem Auto, um die Aufnahme automatisch zu starten und zu beenden.";
 
 /* Photo Library: add only — saving share-card to Photos */
-"NSPhotoLibraryAddUsageDescription" = "TripTrack sichert das Bild Ihrer Fahrt in Fotos, damit Sie es als Story oder Beitrag teilen können.";
+"NSPhotoLibraryAddUsageDescription" = "TripTrack sichert das Bild oder Video Ihrer Fahrt in Fotos, damit Sie es als Story oder Beitrag teilen können.";
 
 /* Photo Library: read — attaching photos to a trip or a vehicle (0.6.4) */
 "NSPhotoLibraryUsageDescription" = "TripTrack zeigt Ihre Mediathek, damit Sie Fotos zu einer Fahrt oder zu einem Fahrzeug in Ihrer Garage hinzufügen können. Die Fotos bleiben auf Ihrem Gerät, solange Sie die Fahrt nicht veröffentlichen, die Fahrzeugfotos nicht selbst für andere freigeben und Cloud-Sync nicht einschalten.";
