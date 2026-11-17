@@ -191,7 +191,7 @@ struct JourneyComposerSheet: View {
                 listContent(c)
             }
         }
-        .frame(height: min(listHeight, Self.listBudget))
+        .frame(height: visibleListHeight)
         // Прокрутка не пружинит там, где прокручивать нечего: короткий список
         // стоит ровно на своём месте, а не отскакивает от края.
         .scrollBounceBehavior(.basedOnSize)
@@ -214,6 +214,32 @@ struct JourneyComposerSheet: View {
         // же его дети, как строки.
         let gaps = CGFloat(rows + days.count - 1) * Self.rowSpacing
         return rowsHeight + headersHeight + gaps
+    }
+
+    /// Высота окна списка. Пока всё помещается — ровно `listHeight`. Не
+    /// помещается — окно кончается на СЕРЕДИНЕ строки: половина поездки у края
+    /// и есть знак «ниже ещё». С потолком ровно в 280 последняя видимая строка
+    /// могла совпасть с краем, и итог «5 поездок · 54 км» стоял над тремя
+    /// поездками на 32 км без намёка, что две ждут ниже (16 ноября 2026).
+    /// Порядок обхода — тот же, что у `listContent`: подпись дня, её строки.
+    private var visibleListHeight: CGFloat {
+        let full = listHeight
+        let budget = Self.listBudget
+        guard full > budget else { return full }
+        var y: CGFloat = 0
+        var lastMiddle: CGFloat?
+        for (index, day) in groups.enumerated() {
+            y += Self.dayHeaderHeight + (index > 0 ? Self.dayHeaderGap : 0) + Self.rowSpacing
+            for trip in day.trips {
+                let height = trip.id == anchor.id ? Self.anchorRowHeight : Self.rowHeight
+                let middle = y + height / 2
+                if middle > budget { return lastMiddle ?? budget }
+                if y + height > budget { return middle }
+                lastMiddle = middle
+                y += height + Self.rowSpacing
+            }
+        }
+        return budget
     }
 
     @ViewBuilder
