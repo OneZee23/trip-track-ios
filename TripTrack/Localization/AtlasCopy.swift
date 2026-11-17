@@ -3,6 +3,53 @@ import Foundation
 /// Copy for the 0.8.1 Atlas. Distances and counted nouns remain with Measure
 /// and the shared CLDR helpers; these labels contain no measurement units.
 extension AppStrings {
+    static func atlasTimelapse(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "atlasTimelapse",
+           ru: "Проиграть, как открывался атлас",
+           en: "Play how the atlas opened")
+    }
+
+    static func timelapseRevealTrip(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseRevealTrip", ru: "Проявить на карте", en: "Reveal on map")
+    }
+
+    static func timelapseWholeAtlas(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseWholeAtlas", ru: "Весь атлас", en: "Whole atlas")
+    }
+
+    static func timelapseReplay(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseReplay", ru: "Ещё раз", en: "Replay")
+    }
+
+    /// Подпись полосы перемотки для VoiceOver: на экране её нет, полоса говорит
+    /// сама за себя.
+    static func timelapseScrub(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseScrub", ru: "Сколько проявлено", en: "How much is revealed")
+    }
+
+    static func timelapseSaveVideo(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseSaveVideo", ru: "Сохранить видео", en: "Save video")
+    }
+
+    static func timelapseExporting(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseExporting", ru: "Собираю видео", en: "Making the video")
+    }
+
+    /// Ролик без карты не собирается: туман поверх пустой сетки показал бы белые
+    /// дороги в никуда.
+    static func timelapseExportNoMap(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseExportNoMap",
+           ru: "Карта не загрузилась, видео не собрать. Проверьте интернет",
+           en: "The map didn't load, so the video can't be made. Check your connection")
+    }
+
+    /// Последняя секунда ролика, под иконкой и именем приложения.
+    static func timelapseEndCard(_ lang: LanguageManager.Language) -> String {
+        tr(lang, "timelapseEndCard",
+           ru: "Туман открывается там, где ты ездишь",
+           en: "The fog lifts where you drive")
+    }
+
     static func atlasExplored(_ lang: LanguageManager.Language) -> String {
         tr(lang, "atlasExplored", ru: "Исследовано", en: "Explored")
     }

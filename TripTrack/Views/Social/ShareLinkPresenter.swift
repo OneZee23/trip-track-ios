@@ -20,12 +20,24 @@ enum ShareLinkPresenter {
     /// topmost controller to finish whatever transition it is in.
     @MainActor
     static func present(url: URL, title: String) async {
+        await presentActivity(items: [LinkActivityItem(url: url, title: title)])
+    }
+
+    /// A local file as itself, without the link wrapper: the sheet reads the type
+    /// from the file, so a video gets «Save Video», which is the point of exporting
+    /// one.
+    @MainActor
+    static func present(fileURL: URL) async {
+        await presentActivity(items: [fileURL])
+    }
+
+    @MainActor
+    private static func presentActivity(items: [Any]) async {
         for _ in 0..<20 {
             if let top = topPresentedViewController(),
                !top.isBeingDismissed,
                top.presentedViewController == nil {
-                let item = LinkActivityItem(url: url, title: title)
-                let av = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+                let av = UIActivityViewController(activityItems: items, applicationActivities: nil)
                 // iPad has no sheet to fall back on; without an anchor the
                 // popover presentation traps.
                 av.popoverPresentationController?.sourceView = top.view

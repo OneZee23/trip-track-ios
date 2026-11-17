@@ -67,6 +67,9 @@ struct TripTrackApp: App {
             }
             DebugHiddenPartsSeed.seed()
         }
+        if let path = DebugGPXTripSeed.requestedPath {
+            Task { @MainActor in await DebugGPXTripSeed.run(path: path) }
+        }
         // `-seed-hang-stress`: задача H — библиотека в масштабе Sentry-тегов
         // (400 поездок × 2000 точек) с латчами миграций, сброшенными как
         // после обновления из стора. Замерять после этого — время до

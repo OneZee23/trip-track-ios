@@ -122,6 +122,14 @@ final class MyMapViewModel: ObservableObject {
     /// совпали побайтово. Держит `AtlasAppearanceWiringTests`.
     @Published private(set) var appearance = AtlasMapAppearance.saved
 
+    /// Последний кадр карты «Атласа» — с него стартует проявление всего атласа:
+    /// что человек видит, то и проигрывается. Не `@State` экрана и не
+    /// `@Published`: кадр читает содержимое `fullScreenCover` в момент показа,
+    /// а `@State`, не прочитанный в `body`, отдаётся туда со снимка последней
+    /// перерисовки. Так проявление однажды открылось на кадре всего континента,
+    /// снятом до того, как «Атлас» доехал до маршрутов (13 ноября 2026).
+    var timelapseViewport: MKMapRect?
+
     /// Выбор человека в листе «Вид карты». Сохраняется здесь же: у выбора
     /// одна дверь, и запоминать его отдельным `.onChange` на экране значило
     /// бы завести вторую.
@@ -604,11 +612,8 @@ final class MyMapViewModel: ObservableObject {
         isPreparingFilmingLayer = true
         let defaultEdge = PrivacySettings.load().edgeMetres ?? 0
         let homeZone = HomeSettings.load().activeZone
-        let detailsNeeded = trips.filter { trip in
-            let parts = trip.hiddenParts ?? TripHiddenParts()
-            return defaultEdge > 0 || (parts.startMetres ?? 0) > 0
-                || (parts.endMetres ?? 0) > 0 || !parts.sections.isEmpty
-                || homeZone != nil
+        let detailsNeeded = trips.filter {
+            AtlasPublicPreviewMask.needsDetails($0, defaultEdge: defaultEdge, homeZone: homeZone)
         }
         var detailsById: [UUID: Trip] = [:]
         for summary in detailsNeeded {
@@ -619,37 +624,11 @@ final class MyMapViewModel: ObservableObject {
         let sourceTrips = trips
         let atlas = RegionAtlas.shared
         let built = await Task.detached(priority: .userInitiated) {
-            let publicTrips = sourceTrips.map { summary -> Trip in
-                let parts = summary.hiddenParts ?? TripHiddenParts()
-                let needsMask = defaultEdge > 0 || (parts.startMetres ?? 0) > 0
-                    || (parts.endMetres ?? 0) > 0 || !parts.sections.isEmpty
-                    || homeZone != nil
-                guard needsMask else { return summary }
-                guard let full = detailsById[summary.id], !full.trackPoints.isEmpty else {
-                    var unavailable = summary
-                    unavailable.previewPolyline = nil
-                    unavailable.previewBreaks = nil
-                    return unavailable
-                }
-                let resolution = HiddenPartsResolver.resolve(
-                    points: full.trackPoints, recordingBreaks: full.recordingBreaks,
-                    startMetres: parts.startMetres ?? defaultEdge,
-                    endMetres: parts.endMetres ?? defaultEdge,
-                    sections: parts.sections, zone: homeZone)
-                guard !resolution.hiddenRuns.isEmpty else { return summary }
-                var publicTrip = summary
-                publicTrip.previewPolyline = Trip.encodePolyline(resolution.previewPoints)
-                publicTrip.previewBreaks = resolution.previewBreaks
-                publicTrip.photos = FilmingModeFilters.visiblePhotos(
-                    full.photos, points: full.trackPoints, resolution: resolution,
-                    homeZone: homeZone)
-                return publicTrip
-            }
-            let hiddenTrips = detailsById.values.filter { trip in
-                let parts = trip.hiddenParts ?? TripHiddenParts()
-                return defaultEdge > 0 || (parts.startMetres ?? 0) > 0
-                    || (parts.endMetres ?? 0) > 0 || !parts.sections.isEmpty
-            }
+            let publicTrips = AtlasPublicPreviewMask.apply(
+                trips: sourceTrips, detailsById: detailsById,
+                defaultEdge: defaultEdge, homeZone: homeZone)
+            let hiddenTrips = AtlasPublicPreviewMask.hiddenTrips(
+                detailsById: detailsById, defaultEdge: defaultEdge, homeZone: homeZone)
             let layer = AtlasPreviewLayer.build(trips: publicTrips, atlas: atlas)
             let hashes = TerritoryManager.geohashes(
                 fromTrips: publicTrips.map(\.previewCoordinates), precision: 6)
@@ -664,6 +643,40 @@ final class MyMapViewModel: ObservableObject {
         filmingFogVeil = FogVeilOverlay(layer: built.1)
         filmingRouteVein = built.1.isEmpty ? nil : RouteVeinOverlay(layer: built.1)
         isPreparingFilmingLayer = false
+    }
+
+    func publicPreviewTrips(tripManager: TripManager, only tripId: UUID? = nil) async -> [Trip] {
+        let availableTrips = cachedTrips.isEmpty ? tripManager.fetchTripsForMap() : cachedTrips
+        let candidates: [Trip]
+        if let tripId {
+            if let summary = availableTrips.first(where: { $0.id == tripId }) {
+                candidates = [summary]
+            } else if let detail = await tripManager.tripDetailAsync(id: tripId) {
+                candidates = [detail]
+            } else {
+                return []
+            }
+        } else {
+            candidates = availableTrips
+        }
+
+        let sourceTrips = candidates.filter { !$0.isDraft && $0.endDate != nil }
+        let defaultEdge = PrivacySettings.load().edgeMetres ?? 0
+        let homeZone = HomeSettings.load().activeZone
+        var detailsById: [UUID: Trip] = [:]
+        for trip in sourceTrips where AtlasPublicPreviewMask.needsDetails(
+            trip, defaultEdge: defaultEdge, homeZone: homeZone
+        ) {
+            if let detail = await tripManager.tripDetailAsync(id: trip.id) {
+                detailsById[trip.id] = detail
+            }
+        }
+        let masked = await Task.detached(priority: .userInitiated) {
+            AtlasPublicPreviewMask.apply(
+                trips: sourceTrips, detailsById: detailsById,
+                defaultEdge: defaultEdge, homeZone: homeZone)
+        }.value
+        return masked.filter { $0.previewPolyline?.isEmpty == false }
     }
 
     private func reloadSelectedRegionTrips() {

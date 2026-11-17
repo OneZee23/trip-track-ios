@@ -120,6 +120,7 @@ struct TripDetailView: View {
     /// «…» popover on the poster header.
     @State private var showTripActions = false
     @State private var showHiddenPartsEditor = false
+    @State private var showTimelapse = false
     @State private var hiddenEditorFocusCoordinate: CLLocationCoordinate2D?
     @State private var didHandleDebugScreenLaunch = false
     /// Открытая отметка — лист с именем, снимком и удалением.
@@ -574,6 +575,15 @@ struct TripDetailView: View {
                 }
             },
         ]
+        if !trip.isDraft, trip.endDate != nil {
+            items.append(.init(
+                title: AppStrings.timelapseRevealTrip(lang.language),
+                systemImage: "sparkles",
+                accessibilityId: "detail_action_reveal"
+            ) {
+                present { showTimelapse = true }
+            })
+        }
         if !trip.isPrivate && !trip.isDraft && trip.endDate != nil {
             let pinned = SettingsManager.shared.pinnedTripIds.contains(trip.id)
             items.append(.init(
@@ -935,6 +945,14 @@ struct TripDetailView: View {
         .sheet(item: $selectedCheckpoint) { checkpointPresentation($0) }
         .sheet(item: $selectedSegment) { segmentPresentation($0) }
         .sheet(isPresented: $showJourneyComposer) { journeyPresentation() }
+        .fullScreenCover(isPresented: $showTimelapse) {
+            AtlasTimelapseView(
+                mapViewModel: MyMapViewModel.shared,
+                tripManager: mapVM.tripManager,
+                focusedTripID: tripId,
+                cameraRect: nil,
+                appearance: AtlasMapAppearance.saved)
+        }
         // Полноэкранная карта — НЕ презентация системы, а слой этого экрана,
         // в корне и поверх всего. Отсюда и бесшовность: карта в нём та же,
         // что в герое, и переезд ей стоит переноса вида, а не сборки второй

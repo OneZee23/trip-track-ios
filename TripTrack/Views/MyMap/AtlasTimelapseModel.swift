@@ -1,0 +1,223 @@
+import Combine
+import CoreLocation
+import MapKit
+import Metal
+import QuartzCore
+
+@MainActor
+final class AtlasTimelapseModel: NSObject, ObservableObject {
+    @Published private(set) var mesh: FogTimedMesh?
+    @Published private(set) var cutoff: Float = 0
+    @Published private(set) var currentDate: Date?
+    @Published private(set) var openedKm: Double = 0
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isPrepared = false
+    @Published private(set) var showsWholeAtlas = false
+    @Published private(set) var routeRect: MKMapRect?
+    /// Вспышка законченного рисунка: 0 — её нет, иначе сила прямо сейчас. Живёт
+    /// `TimelapseClock.flashDuration` после того, как линия дошла до конца, и только на ходу.
+    @Published private(set) var flash: Float = 0
+    var hasFocusedTrip: Bool { focusedTripID != nil }
+    private var reduceMotion = false
+
+    private let mapViewModel: MyMapViewModel?
+    private let tripManager: TripManager?
+    private let focusedTripID: UUID?
+    private let initialTimelineTrips: [FogTimelineTrip]?
+    private var allTrips: [FogTimelineTrip] = []
+    private var displayLink: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval?
+    private var elapsed: TimeInterval = 0
+    private var playbackStart: Float = 0
+    private var playbackEnd: Float = 1
+    private var meshGeneration = 0
+
+    init(mapViewModel: MyMapViewModel, tripManager: TripManager, focusedTripID: UUID? = nil) {
+        self.mapViewModel = mapViewModel
+        self.tripManager = tripManager
+        self.focusedTripID = focusedTripID
+        self.initialTimelineTrips = nil
+        super.init()
+    }
+
+    init(timelineTrips: [FogTimelineTrip], focusedTripID: UUID? = nil) {
+        self.mapViewModel = nil
+        self.tripManager = nil
+        self.focusedTripID = focusedTripID
+        self.initialTimelineTrips = timelineTrips
+        super.init()
+    }
+
+    func prepare() async {
+        var trips: [FogTimelineTrip]
+        if let initialTimelineTrips {
+            trips = initialTimelineTrips
+        } else if let mapViewModel, let tripManager {
+            var publicTrips = await mapViewModel.publicPreviewTrips(tripManager: tripManager)
+            if let focusedTripID, !publicTrips.contains(where: { $0.id == focusedTripID }),
+               let missingTrip = await mapViewModel.publicPreviewTrips(
+                tripManager: tripManager, only: focusedTripID).first {
+                publicTrips.append(missingTrip)
+            }
+            trips = FogTimelineFactory.makeTrips(from: publicTrips)
+        } else {
+            return
+        }
+        allTrips = trips.sorted {
+            if $0.startDate != $1.startDate { return $0.startDate < $1.startDate }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+        await installMesh(for: initialTrips)
+        play()
+    }
+
+    func prepare(timelineTrips: [FogTimelineTrip], device: MTLDevice) async {
+        allTrips = timelineTrips.sorted {
+            if $0.startDate != $1.startDate { return $0.startDate < $1.startDate }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+        await installMesh(for: initialTrips, device: device)
+        play()
+    }
+
+    func setWholeAtlas(_ enabled: Bool) async {
+        guard focusedTripID != nil, enabled != showsWholeAtlas else { return }
+        let resume = isPlaying
+        pause()
+        showsWholeAtlas = enabled
+        await installMesh(for: initialTrips)
+        if resume { play() }
+    }
+
+    func play() {
+        guard isPrepared, !isPlaying else { return }
+        if cutoff >= playbackEnd { replay() }
+        isPlaying = true
+        lastTimestamp = nil
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    func pause() {
+        isPlaying = false
+        lastTimestamp = nil
+        displayLink?.invalidate()
+        displayLink = nil
+        // Пауза посреди вспышки не оставляет рисунок гореть: вспышка — это конец
+        // проигрывания, а не его состояние.
+        if flash > 0 { flash = 0 }
+    }
+
+    func replay() {
+        pause()
+        elapsed = 0
+        update(cutoff: playbackStart)
+    }
+
+    func setReduceMotion(_ enabled: Bool) {
+        reduceMotion = enabled
+    }
+
+    func advance(by delta: TimeInterval) {
+        guard isPrepared, isPlaying else { return }
+        let clock = clock
+        elapsed = min(clock.totalDuration, elapsed + max(0, delta))
+        update(cutoff: clock.cutoff(at: elapsed))
+        let nextFlash = clock.flash(at: elapsed)
+        if nextFlash != flash { flash = nextFlash }
+        if elapsed >= clock.totalDuration { pause() }
+    }
+
+    /// Перемотка пальцем. Проигрывание встаёт, линия встаёт ровно туда, куда
+    /// показали, а следующее «Играть» продолжает с этого места: время пересчитано
+    /// обратно через ту же плавность, что ведёт линию на ходу.
+    func scrub(to fraction: Double) {
+        guard isPrepared else { return }
+        if isPlaying { pause() }
+        let drawn = min(1, max(0, fraction))
+        elapsed = (reduceMotion ? drawn : TimelapseClock.inverseSmoothstep(drawn)) * duration
+        update(cutoff: playbackStart + Float(drawn) * (playbackEnd - playbackStart))
+    }
+
+    /// Сколько рисунка уже проявлено, 0…1 по проигрываемому отрезку. Это и
+    /// положение ползунка перемотки.
+    var drawnFraction: Double {
+        let range = Double(playbackEnd - playbackStart)
+        guard range > 0 else { return 0 }
+        return min(1, max(0, Double(cutoff - playbackStart) / range))
+    }
+
+    private var duration: TimeInterval { focusedTripID == nil ? 12 : 8 }
+
+    /// Часы проявления с нынешним отрезком. Их же берёт ролик (`AtlasTimelapseExporter`),
+    /// поэтому снаружи они видны.
+    var clock: TimelapseClock {
+        TimelapseClock(playbackStart: playbackStart, playbackEnd: playbackEnd,
+                       duration: duration, reduceMotion: reduceMotion)
+    }
+
+    /// Свечение считается от СОСТОЯНИЯ — порога и вспышки, — а не от времени: порог
+    /// ставит и палец, а пауза посреди вспышки обязана её погасить.
+    var glowWindow: Float { currentTimeline.glowWindow }
+    var glowGain: Float { currentTimeline.glowGain }
+    var glowFloor: Float { currentTimeline.glowFloor }
+
+    private var currentTimeline: FogTimeline { clock.timeline(cutoff: cutoff, flash: flash) }
+
+    private var initialTrips: [FogTimelineTrip] {
+        guard let focusedTripID,
+              let index = allTrips.firstIndex(where: { $0.id == focusedTripID }) else {
+            return allTrips
+        }
+        if showsWholeAtlas { return Array(allTrips[...index]) }
+        return [allTrips[index]]
+    }
+
+    private func installMesh(for trips: [FogTimelineTrip], device suppliedDevice: MTLDevice? = nil) async {
+        meshGeneration += 1
+        let generation = meshGeneration
+        guard let device = suppliedDevice ?? MTLCreateSystemDefaultDevice() else {
+            mesh = nil
+            isPrepared = false
+            return
+        }
+        let bounds = FogTimelineFactory.routeRect(for: trips)
+        let built = await Task.detached(priority: .userInitiated) {
+            FogTimedMesh.build(trips: trips, device: device)
+        }.value
+        guard generation == meshGeneration else { return }
+        mesh = built
+        routeRect = bounds
+        let focusedSpan = focusedTripID.flatMap { id in built.spans.first { $0.id == id } }
+        playbackStart = showsWholeAtlas ? (focusedSpan?.t0 ?? 0) : 0
+        playbackEnd = focusedSpan?.t1 ?? 1
+        if focusedTripID == nil { playbackStart = 0; playbackEnd = 1 }
+        elapsed = 0
+        isPrepared = true
+        update(cutoff: playbackStart)
+    }
+
+    private func update(cutoff value: Float) {
+        let normalized = min(max(value, 0), 1)
+        cutoff = normalized
+        guard let mesh else {
+            currentDate = nil
+            openedKm = 0
+            return
+        }
+        let caption = mesh.caption(at: normalized)
+        currentDate = caption.date
+        openedKm = caption.openedKm
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let lastTimestamp else {
+            self.lastTimestamp = link.timestamp
+            return
+        }
+        self.lastTimestamp = link.timestamp
+        advance(by: link.timestamp - lastTimestamp)
+    }
+}

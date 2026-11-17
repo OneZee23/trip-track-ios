@@ -12,12 +12,15 @@ struct AtlasMapControls: View {
     /// В пустом атласе выбирать нечего: остаётся одно «Моё местоположение»,
     /// и капсула становится кругом сама.
     var showsLayers: Bool = true
+    var showsTimelapse: Bool = true
     /// Геопозиция запрещена: иконка перечёркнута и вторичного цвета, а тап
     /// объясняет, а не молчит (состояние 13).
     var locationDenied: Bool = false
     var layersLabel: String
     var locationLabel: String
+    var timelapseLabel: String
     var onLayers: () -> Void
+    var onTimelapse: () -> Void
     var onLocate: () -> Void
 
     var body: some View {
@@ -25,6 +28,14 @@ struct AtlasMapControls: View {
             if showsLayers {
                 button("square.3.layers.3d", label: layersLabel,
                        id: "atlas_appearance", tint: AtlasTheme.ink, action: onLayers)
+                Rectangle()
+                    .fill(AtlasTheme.glassBorder)
+                    .frame(height: 1)
+                    .padding(.horizontal, 10)
+            }
+            if showsTimelapse {
+                button("play.fill", label: timelapseLabel,
+                       id: "atlas_timelapse", tint: AtlasTheme.accent, action: onTimelapse)
                 Rectangle()
                     .fill(AtlasTheme.glassBorder)
                     .frame(height: 1)
