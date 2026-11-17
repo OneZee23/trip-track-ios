@@ -1011,8 +1011,12 @@ struct PublishTripSheet: View {
                     HStack(spacing: 10) {
                         Image(systemName: "eye.slash").foregroundStyle(AppTheme.accent)
                         VStack(alignment: .leading, spacing: 3) {
+                            // Переносится, а не режется: «1 участок в середине» в
+                            // хвосте сводки и есть то, ради чего строку читают.
                             Text(AppStrings.hiddenPublishRow(language, summary: hiddenSummary(trip)))
                                 .font(.inter(13.5, weight: .bold)).foregroundStyle(c.text)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(c.textTertiary)
