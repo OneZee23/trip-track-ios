@@ -178,6 +178,6 @@ extension AppStrings {
             .replacingOccurrences(of: "{distance}", with: distance)
     }
     static func hiddenPrivacyIntro(_ l: LanguageManager.Language) -> String { tr(l, "hiddenPrivacyIntro", ru: "Скрытые участки скрываются во всех поездках, кроме тех, где вы задали своё расстояние. Они не попадают ни в ленту, ни в облако.", en: "Applies to trips without a custom setting. Hidden parts stay out of the feed and cloud.") }
-    static func hiddenPrivacyModeFootnote(_ l: LanguageManager.Language) -> String { tr(l, "hiddenPrivacyModeFootnote", ru: "В режиме съёмки карты и «Места» скрывают закрытые участки, дом и синюю точку. Экран записи сохраняет точку.", en: "Filming mode hides private sections, home and your location dot on maps and Places. The recording screen keeps the dot.") }
+    static func hiddenPrivacyModeFootnote(_ l: LanguageManager.Language) -> String { tr(l, "hiddenPrivacyModeFootnote", ru: "В режиме съёмки карты и «Места» не показывают скрытые участки, дом и синюю точку. Экран записи сохраняет точку.", en: "In filming mode, maps and Places leave out hidden parts, your home and your location dot. The recording screen keeps the dot.") }
     static func hiddenRouteLockAccessibility(_ l: LanguageManager.Language) -> String { tr(l, "hiddenRouteLockAccessibility", ru: "Граница скрытого участка", en: "Hidden route boundary") }
 }

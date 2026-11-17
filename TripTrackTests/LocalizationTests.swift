@@ -47,6 +47,32 @@ final class LocalizationTests: XCTestCase {
 
     /// An unfinished sheet is allowed to be short — it is not allowed to carry
     /// a key that does not exist, which is how a typo hides for a release.
+    /// Немецкий говорит «Sie» с 10 октября 2026. Строки, добавленные позже,
+    /// возвращали «du»: 17 ноября таких нашлось одиннадцать — от разового
+    /// вопроса о скрытии на онбординге до подписи режима съёмки. Проверяются и
+    /// таблица, и немецкий, вписанный прямо в `case .de:` у `AppStrings`.
+    func testGermanAddressesTheReaderFormally() throws {
+        let informal = try NSRegularExpression(
+            pattern: #"\b(du|Du|dein|Dein|deine|Deine|deinen|deinem|deiner|deines|dich|Dich|dir|Dir)\b"#)
+        func isInformal(_ text: String) -> Bool {
+            informal.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        }
+        var offenders = Translations.de.filter { isInformal($0.value) }.map { "\($0.key): \($0.value)" }
+
+        let localization = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("TripTrack/Localization")
+        let files = try FileManager.default.contentsOfDirectory(at: localization, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        for file in files {
+            for line in try String(contentsOf: file, encoding: .utf8).components(separatedBy: .newlines)
+            where line.contains("case .de:") && isInformal(line) {
+                offenders.append("\(file.lastPathComponent): \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+        XCTAssertEqual(offenders.sorted(), [], "German copy must say «Sie»")
+    }
+
     func testUnfinishedTablesCarryOnlyRealKeys() {
         let reference = Set(Translations.de.keys)
         for (lang, table) in inProgressLanguages {

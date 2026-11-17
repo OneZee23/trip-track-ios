@@ -30,7 +30,7 @@ extension Translations {
         table["profileCoverPromptHide"] = "Ausblenden"
         table["profileAddPhoto"] = "Foto hinzufügen"
         table["profileMakeCover"] = "Als Titelbild festlegen"
-        table["profileJournalSignIn"] = "Melde dich an, damit andere dein Journal sehen"
+        table["profileJournalSignIn"] = "Melden Sie sich an, damit andere Ihr Journal sehen"
         table["profilePinned"] = "Angeheftet"
         table["profileRoutineOne"] = "{n} wiederholte Fahrt"
         table["profileRoutineFew"] = "{n} wiederholte Fahrten"
@@ -1562,7 +1562,7 @@ extension Translations {
         "manualTripSuccessMessage": "Fahrt hinzugefügt",
         "manualTripReturnShort": "Rückfahrt",
         "manualTripPointOnMap": "Auf der Karte wählen",
-        "manualTripTapMapHint": "Tippe auf einen Punkt der Karte",
+        "manualTripTapMapHint": "Tippen Sie auf einen Punkt der Karte",
         "exportGPX": "GPX exportieren",
         "exportCSV": "CSV exportieren",
         "exportFailed": "Export fehlgeschlagen",
@@ -1591,7 +1591,7 @@ extension Translations {
         "timelapseSaveVideo": "Video speichern",
         "timelapseExporting": "Video wird erstellt",
         "timelapseExportNoMap": "Die Karte wurde nicht geladen, das Video kann nicht erstellt werden. Prüfen Sie die Internetverbindung",
-        "timelapseEndCard": "Der Nebel lichtet sich dort, wo du fährst",
+        "timelapseEndCard": "Der Nebel lichtet sich dort, wo Sie fahren",
         "atlasHowWeCount": "So zählen wir",
         "atlasNoTripsInPeriod": "Keine Fahrten in diesem Zeitraum",
         "atlasResetPeriod": "Gesamter Zeitraum",
@@ -1750,12 +1750,12 @@ extension Translations {
 extension Translations {
     private static let deProfileJournal: [String: String] = [
         "profilePhotoCount": "{n} von {max}",
-        "profilePhotosSignIn": "Melde dich an, damit andere deine Fotos sehen",
-        "profilePhotosEmpty": "Füge Fotos hinzu — sie erscheinen auf deiner Karte",
-        "profilePhotosLimit": "Dein Profil hat bereits neun Fotos",
+        "profilePhotosSignIn": "Melden Sie sich an, damit andere Ihre Fotos sehen",
+        "profilePhotosEmpty": "Fügen Sie Fotos hinzu — sie erscheinen auf Ihrer Karte",
+        "profilePhotosLimit": "Ihr Profil hat bereits neun Fotos",
         "profilePhotoFirst": "Als Erstes anzeigen",
         "profileShowcase": "Schaukasten",
-        "profileShowcaseEmpty": "Hefte über „…“ in einer Fahrt bis zu drei Fahrten an — sie erscheinen zuerst auf deiner Karte",
+        "profileShowcaseEmpty": "Heften Sie über „…“ in einer Fahrt bis zu drei Fahrten an — sie erscheinen zuerst auf Ihrer Karte",
         "profileShowcaseElsewhere": "Noch {n} — auf einem anderen Gerät angeheftet",
         "profilePin": "Im Profil anheften",
         "profileUnpin": "Vom Profil lösen",
