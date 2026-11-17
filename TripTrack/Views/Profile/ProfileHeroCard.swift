@@ -410,8 +410,11 @@ struct ProfileHeroCard: View {
                label: privacyStats ? AppStrings.trips(lang.language) : AppStrings.nounTrips(lang.language, trips),
                stretch: stretch)
         if !stretch { Spacer(minLength: 0) }
-        column(value: privacyStats ? "••••" : Measure.distanceValue(km: km, unit: distanceUnit, lang: lang.language),
-               label: AppStrings.statsKmTotal(lang.language, unit: distanceUnit), stretch: stretch)
+        let distance = Measure.distanceParts(km: km, unit: distanceUnit, lang: lang.language)
+        column(value: privacyStats ? "••••" : distance.value,
+               label: privacyStats ? AppStrings.statsKmTotal(lang.language, unit: distanceUnit)
+                                   : AppStrings.statsKmTotal(lang.language, unitLabel: distance.unit),
+               stretch: stretch)
         if !stretch { Spacer(minLength: 0) }
         column(value: privacyStats ? "••••" : "\(regions)",
                label: privacyStats ? AppStrings.statsRegions(lang.language) : AppStrings.nounRegions(lang.language, regions),

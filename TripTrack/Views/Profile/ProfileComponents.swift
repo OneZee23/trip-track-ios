@@ -52,6 +52,7 @@ struct ProfileStatsStrip: View {
 
     var body: some View {
         let c = AppTheme.colors(for: scheme)
+        let distance = Measure.distanceParts(km: km, unit: distanceUnit, lang: lang.language)
         Button {
             Haptics.tap()
             onTap()
@@ -59,8 +60,8 @@ struct ProfileStatsStrip: View {
             HStack(spacing: 0) {
                 column(value: "\(trips)", label: AppStrings.nounTrips(lang.language, trips), c: c)
                 divider(c)
-                column(value: Measure.distanceValue(km: km, unit: distanceUnit, lang: lang.language),
-                       label: AppStrings.statsKmTotal(lang.language, unit: distanceUnit), c: c)
+                column(value: distance.value,
+                       label: AppStrings.statsKmTotal(lang.language, unitLabel: distance.unit), c: c)
                 divider(c)
                 column(value: "\(regions)", label: AppStrings.nounRegions(lang.language, regions), c: c)
             }

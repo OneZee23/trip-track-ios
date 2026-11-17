@@ -1055,8 +1055,10 @@ enum AppStrings {
     /// строками, у которых единица стоит ВНУТРИ слова: порядок слов у языков
     /// разный («км всего» против «total km»), и склейкой из двух кусков он не
     /// собирается. Сама единица — параметр, а не слово.
-    static func totalKm(_ lang: LanguageManager.Language, unit: DistanceUnit) -> String {
-        let u = unitDistanceShort(lang, unit: unit, value: 100, fractionDigits: 0)
+    ///
+    /// Единицу склоняет `Measure` по показанному числу: «1 332 мили всего», а не
+    /// «1 332 миль».
+    static func totalKm(_ lang: LanguageManager.Language, unitLabel u: String) -> String {
         switch lang {
         case .ru: return "\(u) всего"
         case .en: return "total \(u)"
@@ -4870,8 +4872,14 @@ enum AppStrings {
         tripsCount(lang, n: count)
     }
     /// «км всего» / «миль всего» — подпись колонки в профиле.
+    /// Подпись без числа рядом (скрытая статистика): форма «много».
     static func statsKmTotal(_ lang: LanguageManager.Language, unit: DistanceUnit) -> String {
-        let u = unitDistanceShort(lang, unit: unit, value: 100, fractionDigits: 0)
+        statsKmTotal(lang, unitLabel: unitDistanceShort(lang, unit: unit, value: 100, fractionDigits: 0))
+    }
+
+    /// Подпись под показанным числом: единицу склоняет `Measure` по нему же
+    /// («1 332 мили всего», а не «1 332 миль»).
+    static func statsKmTotal(_ lang: LanguageManager.Language, unitLabel u: String) -> String {
         switch lang {
         case .ru: return "\(u) всего"
         case .en: return "\(u) total"

@@ -125,7 +125,8 @@ struct IdleHUDView: View {
                     .foregroundStyle(.white.opacity(0.42))
                     .padding(.bottom, 24)
             } else if totalKm > 0 || tripCount > 0 {
-                Text("\(formatKmWithSeparator(totalKm)) \(AppStrings.totalKm(lang.language, unit: distanceUnit)) · \(tripCount) \(AppStrings.tripsGenitive(lang.language, count: tripCount))")
+                let distance = Measure.distanceParts(km: totalKm, unit: distanceUnit, lang: lang.language)
+                Text("\(distance.value) \(AppStrings.totalKm(lang.language, unitLabel: distance.unit)) · \(tripCount) \(AppStrings.tripsGenitive(lang.language, count: tripCount))")
                     .font(.inter(13).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.42))
                     .padding(.bottom, 14)
@@ -181,10 +182,6 @@ struct IdleHUDView: View {
             )
             .environmentObject(lang)
         }
-    }
-
-    private func formatKmWithSeparator(_ km: Double) -> String {
-        Measure.distanceValue(km: km, unit: distanceUnit, lang: lang.language)
     }
 
 }
