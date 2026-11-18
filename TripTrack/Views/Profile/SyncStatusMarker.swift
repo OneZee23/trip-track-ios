@@ -80,7 +80,7 @@ enum SyncState: Equatable {
     }
 }
 
-/// Dot + word, sized to sit in the trailing slot of a `SettingsIconRow`.
+/// Dot + word, sized to sit in the trailing slot of a `SettingsRow`.
 struct SyncStatusMarker: View {
     let state: SyncState
     let language: LanguageManager.Language

@@ -1863,7 +1863,7 @@ struct ProfileView: View {
         return VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 // Figma 424:130 — the cloud sits on a 30×30 pale-peach
-                // rounded-square tile (same treatment as SettingsIconRow),
+                // rounded-square tile,
                 // not as a bare floating glyph.
                 ZStack {
                     RoundedRectangle(cornerRadius: 8)

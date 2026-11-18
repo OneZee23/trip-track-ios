@@ -192,93 +192,7 @@ struct ProfileSectionLabel: View {
     }
 }
 
-// MARK: - Settings Icon Row (Figma 154:1365 row master)
-
-/// Settings-sheet row: 30×30 rounded icon square, 14.5-semibold label,
-/// arbitrary trailing slot (Toggle / value text / chevron). Deliberately NOT
-/// `AccountSettingsRow` — that master (22pt bare icon + subtitle) belongs to
-/// CloudSyncView; this one matches the Я-tab settings geometry.
-struct SettingsIconRow<Trailing: View>: View {
-    let icon: String
-    /// When set, renders a bundled template asset instead of an SF Symbol
-    /// (Telegram / YouTube / GitHub rows).
-    var assetIcon: String?
-    var iconColor: Color = AppTheme.accent
-    var iconBg: Color = AppTheme.accentBg
-    let title: String
-    var action: (() -> Void)?
-    /// Values move below their label when large text needs the whole column.
-    /// Rows whose trailing slot is only a chevron can keep it alongside.
-    var stacksTrailingAtAccessibilitySize = true
-    @ViewBuilder var trailing: () -> Trailing
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let c = AppTheme.colors(for: scheme)
-        let row = HStack(alignment: .center, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(iconBg)
-                if let assetIcon {
-                    Image(assetIcon)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16, height: 16)
-                        .foregroundStyle(iconColor)
-                } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 16))
-                        .foregroundStyle(iconColor)
-                }
-            }
-            .frame(width: 30, height: 30)
-            // Decoration: the title beside it says what the row is. Without
-            // this VoiceOver read the symbol's own name first — «Выровнять по
-            // левому краю», «photo.on.rectangle».
-            .accessibilityHidden(true)
-
-            if dynamicTypeSize.isAccessibilitySize && stacksTrailingAtAccessibilitySize {
-                VStack(alignment: .leading, spacing: 6) {
-                    titleText(c)
-                    trailing()
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                titleText(c)
-                Spacer(minLength: 8)
-                trailing()
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .contentShape(Rectangle())
-
-        if let action {
-            Button {
-                Haptics.tap()
-                action()
-            } label: {
-                row
-            }
-            .buttonStyle(.plain)
-        } else {
-            row
-        }
-    }
-
-    private func titleText(_ c: AppTheme.Colors) -> some View {
-        Text(title)
-            .font(.interScaled(14.5, weight: .semibold))
-            .foregroundStyle(c.text)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Trailing chevron for `SettingsIconRow`.
+/// Trailing chevron of a settings row (`SettingsRow`, `AccountSettingsRow`).
 struct SettingsRowChevron: View {
     @Environment(\.colorScheme) private var scheme
 
@@ -287,29 +201,6 @@ struct SettingsRowChevron: View {
             .font(.system(size: 18 * 0.72, weight: .semibold))
             .foregroundStyle(AppTheme.colors(for: scheme).textTertiary)
             .frame(width: 18, height: 18)
-    }
-}
-
-/// Trailing value text («км», «Русский», «Системная») for `SettingsIconRow`.
-struct SettingsRowValue: View {
-    let text: String
-    /// Overrides the quiet default. «Мой профиль» paints an EMPTY field accent
-    /// (canon 1838:226): a blank profile field is a job the user hasn't done
-    /// yet, not a value, and the one orange thing on the screen is how it says
-    /// so.
-    var tint: Color?
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        Text(text)
-            .font(.interScaled(14, weight: .medium))
-            .foregroundStyle(tint ?? AppTheme.colors(for: scheme).textSecondary)
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .truncationMode(.tail)
     }
 }
 

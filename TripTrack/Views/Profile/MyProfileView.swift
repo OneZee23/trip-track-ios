@@ -111,7 +111,7 @@ struct MyProfileView: View {
                         .padding(.top, isEditingAvatar ? 16 : 22)
                 }
 
-                rows(c, l)
+                rows(l)
                     .padding(.horizontal, 16)
                     // Canon breathes differently in the two states: 28pt under
                     // «Сменить аватар» (1687:119), 20pt under the grid's hint
@@ -481,39 +481,39 @@ struct MyProfileView: View {
     // MARK: - Rows
 
     /// Separate personal details, appearance, and driving progress.
-    private func rows(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeading(AppStrings.profileDetailsGroup(l), c)
-            card(c) {
+    ///
+    /// С 0.9.6 — те же группы и строки, что у «Настроек» (`SettingsRows.swift`):
+    /// без плиток со значками, название 16, значение справа. Экран открывается
+    /// из «Я» рядом с ними, и две разные строки на соседних экранах читались
+    /// бы двумя приложениями.
+    private func rows(_ l: LanguageManager.Language) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsGroup(title: AppStrings.profileDetailsGroup(l)) {
                 row(
-                    icon: "person.fill",
                     label: AppStrings.myProfileRowName(l),
                     value: displayName ?? AppStrings.meAddYourName(l),
                     isUnset: displayName == nil,
                     identifier: "my_profile_row_name",
                     action: onTapName
                 )
-                divider(c)
+                SettingsRowDivider()
                 row(
-                    icon: "at",
                     label: AppStrings.myProfileRowUsername(l),
                     value: username.map { "@\($0)" } ?? AppStrings.myProfileUsernameUnset(l),
                     isUnset: username == nil,
                     identifier: "my_profile_row_username",
                     action: onTapUsername
                 )
-                divider(c)
+                SettingsRowDivider()
                 row(
-                    icon: "text.alignleft",
                     label: AppStrings.myProfileRowAbout(l),
                     value: bio ?? AppStrings.myProfileAboutUnset(l),
                     isUnset: bio == nil,
                     identifier: "my_profile_row_about",
                     action: onTapAbout
                 )
-                divider(c)
+                SettingsRowDivider()
                 row(
-                    icon: "flag.fill",
                     label: AppStrings.myProfileRowCountry(l),
                     value: countryGlyph ?? AppStrings.countryNone(l),
                     isUnset: false,
@@ -522,10 +522,8 @@ struct MyProfileView: View {
                 )
             }
 
-            sectionHeading(AppStrings.profileAppearanceGroup(l), c).padding(.top, 12)
-            card(c) {
+            SettingsGroup(title: AppStrings.profileAppearanceGroup(l)) {
                 row(
-                    icon: "photo.badge.plus",
                     label: AppStrings.myProfileRowCover(l),
                     value: coverPhotos.photos.isEmpty
                         ? AppStrings.myProfileCoverUnset(l)
@@ -534,7 +532,7 @@ struct MyProfileView: View {
                     identifier: "my_profile_row_cover",
                     action: { isPickingCover = true }
                 )
-                divider(c)
+                SettingsRowDivider()
                 // Not in canon, moved here from «Настройки».
                 //
                 // The banner it picks is drawn on THIS profile — on this very
@@ -543,7 +541,6 @@ struct MyProfileView: View {
                 // it sat between «Гараж» and «Отправить логи», i.e. among the
                 // app's tools rather than among the user's own things.
                 row(
-                    icon: "photo.on.rectangle",
                     label: AppStrings.settingsProfileBackground(l),
                     // The preset's own name — «Sunset», «Ocean». Proper nouns,
                     // the same word the picker shows, so it is not routed
@@ -561,9 +558,8 @@ struct MyProfileView: View {
                 // аватар. В витрине без платного строки нет вовсе — не «есть,
                 // но заперта» (`PlusGate`).
                 if avatarFrameAccess != .hidden {
-                    divider(c)
+                    SettingsRowDivider()
                     row(
-                        icon: "circle.dashed",
                         label: AppStrings.settingsAvatarFrame(l),
                         value: avatarFrameRowValue(l),
                         isUnset: false,
@@ -578,9 +574,8 @@ struct MyProfileView: View {
                 // Only when there IS a public profile: signed out the screen
                 // behind this row has nothing to draw.
                 if auth.isSignedIn {
-                    divider(c)
+                    SettingsRowDivider()
                     row(
-                        icon: "eye.fill",
                         label: AppStrings.myProfileRowPreview(l),
                         value: "",
                         isUnset: false,
@@ -590,19 +585,16 @@ struct MyProfileView: View {
                 }
             }
 
-            sectionHeading(AppStrings.profileProgressGroup(l), c).padding(.top, 12)
-            card(c) {
+            SettingsGroup(title: AppStrings.profileProgressGroup(l)) {
                 row(
-                    icon: "star.fill",
                     label: AppStrings.myProfileRowLevel(l),
                     value: levelValue(l),
                     isUnset: false,
                     identifier: "my_profile_row_level",
                     action: onTapLevel
                 )
-                divider(c)
+                SettingsRowDivider()
                 row(
-                    icon: "chart.bar.fill",
                     label: AppStrings.myProfileRowStats(l),
                     value: AppStrings.myProfileStatsSummary(
                         l,
@@ -618,46 +610,24 @@ struct MyProfileView: View {
         }
     }
 
-    private func sectionHeading(_ title: String, _ c: AppTheme.Colors) -> some View {
-        Text(title)
-            .font(.interScaled(17, weight: .bold, relativeTo: .headline))
-            .foregroundStyle(c.text)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 4)
-    }
-
-    private func card<Content: View>(
-        _ c: AppTheme.Colors, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(spacing: 0) { content() }
-            .surfaceCard(cornerRadius: 16)
-    }
-
-    private func divider(_ c: AppTheme.Colors) -> some View {
-        Rectangle()
-            .fill(c.border)
-            .frame(height: 1)
-            .padding(.leading, 58)
-    }
-
     /// `isUnset` paints the value accent instead of secondary — canon 1838:226
     /// draws the empty slot as the one orange thing on the screen, because a
     /// blank profile field is a job the user hasn't done rather than a value.
     private func row(
-        icon: String,
         label: String,
         value: String,
         isUnset: Bool,
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {
-        SettingsIconRow(
-            icon: icon, title: label, action: action,
-            stacksTrailingAtAccessibilitySize: !value.isEmpty
+        SettingsRow(
+            title: label,
+            stacksTrailingAtAccessibilitySize: !value.isEmpty,
+            action: action
         ) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if !value.isEmpty {
-                    SettingsRowValue(text: value, tint: isUnset ? AppTheme.accent : nil)
+                    SettingsValueText(text: value, tint: isUnset ? AppTheme.accent : nil)
                 }
                 SettingsRowChevron()
             }
