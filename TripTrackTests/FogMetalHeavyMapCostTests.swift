@@ -12,6 +12,10 @@ import XCTest
 /// person's coordinates. Measured 13 Oct on a simulator: country 0.7–0.8 ms,
 /// city 0.03 ms per frame — not where the phone's heat came from, which is
 /// why this is a budget and not the fix.
+///
+/// The fixture exists only in simulator builds, so on a device the suite
+/// compiles without this budget.
+#if targetEnvironment(simulator)
 @MainActor
 final class FogMetalHeavyMapCostTests: XCTestCase {
     private func layer() -> RevealedLayer {
@@ -81,3 +85,4 @@ final class FogMetalHeavyMapCostTests: XCTestCase {
         XCTAssertLessThan(far.ms, 4, "Country-zoom fog frame: \(far.ms) ms")
     }
 }
+#endif
