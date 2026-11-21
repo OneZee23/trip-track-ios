@@ -199,6 +199,9 @@ final class MyMapViewModel: ObservableObject {
 
     private var loaded = false
     private var stale = false
+    /// Поездки, чьи скрытые участки сохранили после того, как `cachedTrips`
+    /// прочитали из базы: маска берёт для них подробности, а не сводку.
+    private var hiddenPartsChangedIds: Set<UUID> = []
     private var loadGeneration = 0
     /// Сколько раз пересобиралась вуаль. Читает тест: печати обязаны
     /// перечитываться БЕЗ пересборки тумана — иначе каждая находка стоила бы
@@ -341,11 +344,8 @@ final class MyMapViewModel: ObservableObject {
         // .revealedLayerChanged: финиш поездки и фоновая сборка после
         // обновления пишут открытое мимо этого объекта, прямо в свой контекст
         // CoreData, — без подписки туман не двинулся бы до перезапуска.
-        // .tripHiddenPartsChanged: сводки в `cachedTrips` несут скрытые участки,
-        // по ним маскируются проявление, ролик и режим съёмки.
         for name: Notification.Name in [.territoryRebuilt, .tripRecordingEnded, .tripDeleted,
-                                        .syncPullCompleted, .revealedLayerChanged,
-                                        .tripHiddenPartsChanged] {
+                                        .syncPullCompleted, .revealedLayerChanged] {
             NotificationCenter.default.addObserver(
                 forName: name, object: nil, queue: .main
             ) { [weak self] _ in
@@ -356,6 +356,20 @@ final class MyMapViewModel: ObservableObject {
                     // три, и каждое стоит полной пересборки индекса путей.
                     self.coalescer.schedule()
                 }
+            }
+        }
+        // Скрытые участки поездки сохранены. Сводки в `cachedTrips` несут их
+        // прежнюю копию, а по ним маскируются проявление, ролик и режим съёмки:
+        // поездка запоминается, и маска читает её подробности, пока перезагрузка
+        // не принесёт свежую сводку (ревью 21 ноября 2026).
+        NotificationCenter.default.addObserver(
+            forName: .tripHiddenPartsChanged, object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let id = note.object as? UUID { self.hiddenPartsChangedIds.insert(id) }
+                self.stale = true
+                self.coalescer.schedule()
             }
         }
         // Находки — ОТДЕЛЬНОЙ подпиской, мимо коалесера: печать, легшая на
@@ -520,6 +534,7 @@ final class MyMapViewModel: ObservableObject {
         StartupTrace.mark("MyMapViewModel.reload RegionAtlas.loadIfNeeded done")
 
         // Main-actor: CoreData fetch. Everything after it is pure value work.
+        let changedBeforeFetch = hiddenPartsChangedIds
         let trips = tripManager.fetchTripsForMap()
         StartupTrace.mark("MyMapViewModel.reload fetchTripsForMap done")
         let hashes = territory.visitedGeohashes
@@ -547,6 +562,7 @@ final class MyMapViewModel: ObservableObject {
         guard generation == loadGeneration else { return }
 
         cachedTrips = trips
+        hiddenPartsChangedIds.subtract(changedBeforeFetch)
         cachedAllTime = (built.0, built.1)
         await buildFilmingLayer(trips: trips, tripManager: tripManager)
         _ = await applyCurrentPeriod()
@@ -652,18 +668,12 @@ final class MyMapViewModel: ObservableObject {
         let candidates: [Trip]
         var freshDetail: Trip?
         if let tripId {
-            // Одна поездка — свежей копией из базы, а не сводкой из кэша:
-            // её скрытые участки могли поменять минуту назад на этом же
-            // экране, и ролик показал бы их (ревью 0.9.6).
-            if let detail = await tripManager.tripDetailAsync(id: tripId) {
-                freshDetail = detail
-                candidates = [detail]
-            } else if let summary = (cachedTrips.isEmpty ? tripManager.fetchTripsForMap() : cachedTrips)
-                .first(where: { $0.id == tripId }) {
-                candidates = [summary]
-            } else {
-                return []
-            }
+            // Одна поездка — свежей копией из базы, а не сводкой из кэша: её
+            // скрытые участки могли поменять минуту назад на этом же экране, и
+            // ролик показал бы их. Не прочиталась — не показывается (ревью 0.9.6).
+            guard let detail = await tripManager.tripDetailAsync(id: tripId) else { return [] }
+            freshDetail = detail
+            candidates = [detail]
         } else {
             candidates = cachedTrips.isEmpty ? tripManager.fetchTripsForMap() : cachedTrips
         }
@@ -673,16 +683,20 @@ final class MyMapViewModel: ObservableObject {
         let homeZone = HomeSettings.load().activeZone
         var detailsById: [UUID: Trip] = [:]
         if let freshDetail { detailsById[freshDetail.id] = freshDetail }
-        for trip in sourceTrips where detailsById[trip.id] == nil && AtlasPublicPreviewMask.needsDetails(
-            trip, defaultEdge: defaultEdge, homeZone: homeZone
+        for trip in sourceTrips where detailsById[trip.id] == nil && (
+            hiddenPartsChangedIds.contains(trip.id)
+                || AtlasPublicPreviewMask.needsDetails(trip, defaultEdge: defaultEdge, homeZone: homeZone)
         ) {
             if let detail = await tripManager.tripDetailAsync(id: trip.id) {
                 detailsById[trip.id] = detail
             }
         }
+        // Поездка с изменённым скрытым, подробности которой не прочитались, не
+        // показывается: её сводка несёт прежние скрытые участки.
+        let maskable = sourceTrips.filter { !hiddenPartsChangedIds.contains($0.id) || detailsById[$0.id] != nil }
         let masked = await Task.detached(priority: .userInitiated) {
             AtlasPublicPreviewMask.apply(
-                trips: sourceTrips, detailsById: detailsById,
+                trips: maskable, detailsById: detailsById,
                 defaultEdge: defaultEdge, homeZone: homeZone)
         }.value
         return masked.filter { $0.previewPolyline?.isEmpty == false }

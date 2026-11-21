@@ -56,10 +56,11 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
             trips = initialTimelineTrips
         } else if let mapViewModel, let tripManager {
             var publicTrips = await mapViewModel.publicPreviewTrips(tripManager: tripManager)
-            if let focusedTripID, !publicTrips.contains(where: { $0.id == focusedTripID }),
-               let missingTrip = await mapViewModel.publicPreviewTrips(
-                tripManager: tripManager, only: focusedTripID).first {
-                publicTrips.append(missingTrip)
+            if let focusedTripID {
+                // Одна поездка — всегда свежей копией из базы: в общем списке она
+                // могла прийти сводкой из кэша «Атласа» со старыми скрытыми участками.
+                publicTrips.removeAll { $0.id == focusedTripID }
+                publicTrips += await mapViewModel.publicPreviewTrips(tripManager: tripManager, only: focusedTripID)
             }
             trips = FogTimelineFactory.makeTrips(from: publicTrips)
         } else {
