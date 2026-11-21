@@ -777,7 +777,10 @@ struct JourneyDetailView: View {
         // байты уже разобраны для карточки в «Моих» и лежат в `NSCache`.
         (coordinates, routeBreaks) = routeGeometry(for: legs)
         (hiddenRouteRuns, hiddenRouteLocks) = hiddenGeometry(for: legs)
-        checkpointMarkers = legs.flatMap(markers(of:))
+        // В режиме съёмки отметки приходят вместе с маршрутом из
+        // `loadFilmingGeometry`: решать, какие из них на скрытом, можно только
+        // по точкам трека, а у плеч окна их нет.
+        checkpointMarkers = filmingMode.isActive ? [] : legs.flatMap(markers(of:))
         coverPhoto = journey.coverPhotoId.flatMap { id in
             legs.lazy.flatMap { visiblePhotos(in: $0) }.first { $0.id == id }
         }
@@ -812,6 +815,7 @@ struct JourneyDetailView: View {
             guard pass == filmingPass, filmingMode.isActive else { return }
             (coordinates, routeBreaks) = (result.points, result.breaks)
             coverPhoto = result.cover
+            checkpointMarkers = full.flatMap(markers(of:)).filter { result.checkpointIds.contains($0.id) }
         }
     }
 
@@ -819,10 +823,11 @@ struct JourneyDetailView: View {
     /// считается вне главного потока на плечах с точками.
     nonisolated private static func filmingGeometry(
         legs: [Trip], edge: Int?, zone: Zone?, coverPhotoId: UUID?
-    ) -> (points: [CLLocationCoordinate2D], breaks: [Int], cover: TripPhoto?) {
+    ) -> (points: [CLLocationCoordinate2D], breaks: [Int], cover: TripPhoto?, checkpointIds: Set<UUID>) {
         var points: [CLLocationCoordinate2D] = []
         var breaks: [Int] = []
         var cover: TripPhoto?
+        var checkpointIds: Set<UUID> = []
         for leg in legs {
             let resolution = HiddenPartsResolver.resolve(
                 points: leg.trackPoints, recordingBreaks: leg.recordingBreaks,
@@ -830,10 +835,11 @@ struct JourneyDetailView: View {
                 endMetres: leg.hiddenParts?.endMetres ?? edge ?? 0,
                 sections: leg.hiddenParts?.sections ?? [], zone: zone)
             if cover == nil, let coverPhotoId, let photo = leg.photos.first(where: { $0.id == coverPhotoId }),
-               !HiddenPartsResolver.photoIsHidden(capturedAt: photo.capturedAt, coordinate: photo.exifCoordinate,
-                                                  resolution: resolution, points: leg.trackPoints, zone: zone) {
+               FilmingModeFilters.coverIsVisible(photo, points: leg.trackPoints, resolution: resolution, homeZone: zone) {
                 cover = photo
             }
+            checkpointIds.formUnion(FilmingModeFilters.visibleCheckpoints(
+                leg.checkpoints, points: leg.trackPoints, resolution: resolution).map(\.id))
             let route = resolution.previewPoints
             guard !route.isEmpty else { continue }
             let offset = points.count
@@ -841,7 +847,7 @@ struct JourneyDetailView: View {
             breaks.append(contentsOf: resolution.previewBreaks.filter { $0 > 0 && $0 < route.count }.map { $0 + offset })
             points.append(contentsOf: route)
         }
-        return (points, breaks.sorted(), cover)
+        return (points, breaks.sorted(), cover, checkpointIds)
     }
 
     private func routeGeometry(for legs: [Trip]) -> ([CLLocationCoordinate2D], [Int]) {

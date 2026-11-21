@@ -65,6 +65,53 @@ final class FilmingModeFiltersTests: XCTestCase {
             homeZone: nil).map(\.filename), ["visible.jpg"])
     }
 
+    /// Экран путешествия в режиме съёмки показывал отметки на скрытых кусках (ревью 0.9.6).
+    func testCheckpointsOnHiddenPartsAreFilteredAndNoTrackHidesThemAll() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let points = (0..<9).map { index in
+            TrackPoint(latitude: 45 + Double(index) * 0.002, longitude: 39,
+                       speed: 9, timestamp: start.addingTimeInterval(Double(index) * 60))
+        }
+        let mask = HiddenPartsResolver.resolve(
+            points: points, recordingBreaks: [], startMetres: 0, endMetres: 0,
+            sections: [HiddenSection(id: UUID(), from: points[3].timestamp, to: points[5].timestamp)])
+        let home = TripCheckpoint(timestamp: points[4].timestamp, latitude: points[4].latitude,
+                                  longitude: points[4].longitude, distanceFromStart: 890,
+                                  elapsedFromStart: 240, name: "Дом")
+        let road = TripCheckpoint(timestamp: points[1].timestamp, latitude: points[1].latitude,
+                                  longitude: points[1].longitude, distanceFromStart: 222,
+                                  elapsedFromStart: 60, name: "Заправка")
+
+        XCTAssertEqual(FilmingModeFilters.visibleCheckpoints([home, road], points: points,
+            resolution: mask).map(\.name), ["Заправка"])
+        let empty = HiddenPartsResolver.resolve(points: [], recordingBreaks: [], startMetres: 0,
+                                                endMetres: 0, sections: [])
+        XCTAssertTrue(FilmingModeFilters.visibleCheckpoints([home, road], points: [],
+            resolution: empty).isEmpty)
+    }
+
+    /// Обложка путешествия без точек трека пропускала любой кадр (ревью 0.9.6).
+    func testJourneyCoverNeedsTheTrackToBeShown() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let points = (0..<9).map { index in
+            TrackPoint(latitude: 45 + Double(index) * 0.002, longitude: 39,
+                       speed: 9, timestamp: start.addingTimeInterval(Double(index) * 60))
+        }
+        let mask = HiddenPartsResolver.resolve(
+            points: points, recordingBreaks: [], startMetres: 0, endMetres: 0,
+            sections: [HiddenSection(id: UUID(), from: points[3].timestamp, to: points[5].timestamp)])
+        let hidden = TripPhoto(id: UUID(), filename: "hidden.jpg", caption: nil, timestamp: start,
+                               capturedAt: points[4].timestamp)
+        let visible = TripPhoto(id: UUID(), filename: "visible.jpg", caption: nil, timestamp: start,
+                                capturedAt: points[1].timestamp)
+        let empty = HiddenPartsResolver.resolve(points: [], recordingBreaks: [], startMetres: 0,
+                                                endMetres: 0, sections: [])
+
+        XCTAssertTrue(FilmingModeFilters.coverIsVisible(visible, points: points, resolution: mask, homeZone: nil))
+        XCTAssertFalse(FilmingModeFilters.coverIsVisible(hidden, points: points, resolution: mask, homeZone: nil))
+        XCTAssertFalse(FilmingModeFilters.coverIsVisible(visible, points: [], resolution: empty, homeZone: nil))
+    }
+
     func testLocationDotIsHiddenExceptOnRecordingScreen() {
         XCTAssertFalse(FilmingModeFilters.keepsLocationDot(isFilming: true,
             isRecordingScreen: false))

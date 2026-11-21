@@ -14,6 +14,31 @@ enum FilmingModeFilters {
         }
     }
 
+    /// Отметки, которые режим съёмки показывает: та же граница, что у экрана поездки, —
+    /// время отметки вне скрытых кусков. Без точек трека скрытое не вычислить, и тогда
+    /// не показывается ни одна: отметка «Дом» на записи экрана хуже пустой карты.
+    static func visibleCheckpoints(
+        _ checkpoints: [TripCheckpoint],
+        points: [TrackPoint],
+        resolution: HiddenPartsResolution
+    ) -> [TripCheckpoint] {
+        guard !points.isEmpty else { return [] }
+        return checkpoints.filter { checkpoint in
+            !resolution.hiddenRanges.contains { $0.from <= checkpoint.timestamp && checkpoint.timestamp <= $0.to }
+        }
+    }
+
+    /// Обложка путешествия в режиме съёмки. Без точек трека её не показывают вовсе:
+    /// пустой ответ резолвера не знает ни одного скрытого куска и пропустил бы любой кадр.
+    static func coverIsVisible(
+        _ photo: TripPhoto,
+        points: [TrackPoint],
+        resolution: HiddenPartsResolution,
+        homeZone: Zone?
+    ) -> Bool {
+        !points.isEmpty && !visiblePhotos([photo], points: points, resolution: resolution, homeZone: homeZone).isEmpty
+    }
+
     static func hidesPlace(
         _ coordinate: CLLocationCoordinate2D,
         trips: [Trip],
