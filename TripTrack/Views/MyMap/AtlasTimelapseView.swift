@@ -115,7 +115,7 @@ struct AtlasTimelapseView: View {
         .onChange(of: model.isPlaying) { _, playing in
             if playing { scheduleChromeFade() } else { revealChromeAfterFinish() }
         }
-        .onDisappear { model.pause(); chromeTask?.cancel(); exportTask?.cancel() }
+        .onDisappear { model.close(); chromeTask?.cancel(); exportTask?.cancel() }
         .toast(item: $toast)
     }
 

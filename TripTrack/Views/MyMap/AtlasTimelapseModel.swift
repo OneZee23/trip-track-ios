@@ -33,6 +33,7 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     private var playbackStart: Float = 0
     private var playbackEnd: Float = 1
     private var meshGeneration = 0
+    private var isClosed = false
 
     init(mapViewModel: MyMapViewModel, tripManager: TripManager, focusedTripID: UUID? = nil) {
         self.mapViewModel = mapViewModel
@@ -71,9 +72,9 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
             return $0.id.uuidString < $1.id.uuidString
         }
         await installMesh(for: initialTrips)
-        // Экран закрыли, пока собирался меш: `.task` отменён, и запускать часы
-        // на ушедшем экране незачем (ревью 0.9.6).
-        guard !Task.isCancelled else { return }
+        // Экран закрыли, пока собирался меш: запускать часы на ушедшем экране
+        // незачем (ревью 0.9.6).
+        guard !Task.isCancelled, !isClosed else { return }
         play()
     }
 
@@ -92,7 +93,14 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
         pause()
         showsWholeAtlas = enabled
         await installMesh(for: initialTrips)
-        if resume { play() }
+        if resume, !isClosed { play() }
+    }
+
+    /// Экран ушёл. Сборка меша, начатая до этого, дорабатывает, но часы после неё
+    /// не запускает ни подготовка, ни «Весь атлас».
+    func close() {
+        isClosed = true
+        pause()
     }
 
     func play() {
