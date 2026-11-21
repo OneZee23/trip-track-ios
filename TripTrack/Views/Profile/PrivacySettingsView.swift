@@ -98,7 +98,7 @@ struct PrivacySettingsView: View {
         // «Добавление в попутчики» оставалось бы серым. `load()` повторно
         // сервер не спрашивает.
         .task(id: auth.isSignedIn) {
-            guard auth.isSignedIn else { return }
+            guard auth.isSignedIn else { notifications.forgetAccount(); return }
             await notifications.load()
         }
     }

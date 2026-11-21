@@ -109,18 +109,60 @@ final class NotificationSwitches: ObservableObject {
         #endif
     }
 
+    /// Чтение идёт своей задачей, одной на обе страницы. `.task` страницы
+    /// отменяется, как только поверх неё пушат следующую (настройки →
+    /// приватность), и отмена, пойманная тем же `catch`, что сбой сети,
+    /// выдавала дефолты «всё включено» за загруженные: первый же щелчок
+    /// тумблера записывал их поверх настоящих флагов аккаунта (ревью 0.9.6).
+    private var loading: Task<Void, Never>?
+    /// Сессия флагов: ответ, начатый до выхода из аккаунта, на следующую не ложится.
+    private var generation = 0
+
     func load() async {
         guard !isLoaded else { return }
+        let task = loading ?? Task { await fetch() }
+        loading = task
+        await task.value
+    }
+
+    /// Загруженным считается только ответ сервера. Сбой оставляет тумблеры
+    /// выключенными (`isEnabled: isLoaded`), и следующий вход спросит снова:
+    /// записать нечего, пока неизвестно, что там сейчас.
+    private func fetch() async {
+        let started = generation
+        defer { if started == generation { loading = nil } }
         do {
             let res: NotificationSwitchesResponse = try await client.post(
                 APIEndpoint.notificationPrefsGet, body: EmptyRequest())
+            guard started == generation else { return }
             apply(res)
+            isLoaded = true
         } catch {
-            // Same optimistic default as the detailed screen: a load failure
-            // shows an account that isn't muted, because it isn't.
             notifSwitchLog.error("notification prefs load failed: \(error.localizedDescription)")
         }
-        isLoaded = true
+    }
+
+    /// Флаги принадлежат аккаунту, а выход из него возвращает на ту же страницу
+    /// настроек: без сброса там оставались админская группа и флаги прежней
+    /// сессии, а вход другим аккаунтом с этой же страницы их не перечитывал
+    /// (ревью 0.9.6). Неотправленная правка прежнего аккаунта не уходит.
+    func forgetAccount() {
+        generation += 1
+        loading = nil
+        saveTask?.cancel()
+        saveTask = nil
+        isLoaded = false
+        isAdmin = false
+        #if DEBUG
+        if Self.forcesAdmin { isAdmin = true }
+        #endif
+        master = true
+        newAccounts = true
+        companions = true
+        reactions = true
+        follows = true
+        comments = true
+        weeklyRecap = true
     }
 
     func setMaster(_ on: Bool) {

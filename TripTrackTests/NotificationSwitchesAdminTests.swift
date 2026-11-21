@@ -122,6 +122,56 @@ final class NotificationSwitchesAdminTests: XCTestCase {
 
     // MARK: - Кто админ
 
+    // MARK: - Загрузка (ревью 0.9.6)
+
+    /// Отмена при пуше «Приватности» и сбой сети приходят в один `catch`, и
+    /// дефолты «всё включено» становились «загруженными»: следующий щелчок
+    /// писал их поверх настоящих флагов. Сбой — не ответ.
+    func testAFailedLoadIsNotALoadAndTheNextOneAsksAgain() async {
+        MockURLProtocol.requestHandler = { _ in throw URLError(.cancelled) }
+        let switches = NotificationSwitches(client: client)
+        await switches.load()
+        XCTAssertFalse(switches.isLoaded, "тумблеры обязаны остаться выключенными")
+
+        serve(prefs(admin: false, newAccounts: false))
+        await switches.load()
+        XCTAssertTrue(switches.isLoaded)
+    }
+
+    /// Настройки и приватность зовут `load()` каждая из своего `.task`: чтение одно.
+    func testTwoPagesShareOneRead() async {
+        serve(prefs(admin: false, newAccounts: false))
+        let switches = NotificationSwitches(client: client)
+        async let first: Void = switches.load()
+        async let second: Void = switches.load()
+        _ = await (first, second)
+        XCTAssertTrue(switches.isLoaded)
+        let reads = MockURLProtocol.recordedRequests.filter {
+            $0.url?.path.hasSuffix(APIEndpoint.notificationPrefsGet) == true
+        }
+        XCTAssertEqual(reads.count, 1)
+    }
+
+    /// Выход из аккаунта возвращает на страницу настроек: админская группа и флаги
+    /// прежней сессии на ней не остаются, а следующий вход читает свои.
+    func testForgettingTheAccountDropsItsFlagsAndTheNextLoadReadsAgain() async {
+        serve(prefs(admin: true, newAccounts: false))
+        let switches = NotificationSwitches(client: client)
+        await switches.load()
+        XCTAssertTrue(switches.isAdmin)
+
+        switches.forgetAccount()
+        XCTAssertFalse(switches.isAdmin)
+        XCTAssertFalse(switches.isLoaded)
+        XCTAssertTrue(switches.newAccounts, "флаг прежней сессии сброшен к умолчанию")
+
+        serve(prefs(admin: false, newAccounts: false))
+        await switches.load()
+        XCTAssertTrue(switches.isLoaded)
+        XCTAssertFalse(switches.isAdmin)
+        XCTAssertFalse(switches.newAccounts)
+    }
+
     func testAdminFlagArrivesFromServer() async {
         serve(prefs(admin: true, newAccounts: false))
         let switches = NotificationSwitches(client: client)

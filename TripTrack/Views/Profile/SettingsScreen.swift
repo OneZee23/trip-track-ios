@@ -111,7 +111,7 @@ struct SettingsScreen: View {
         // открытом экране, не должен оставить появившийся переключатель
         // в состоянии загрузки.
         .task(id: auth.isSignedIn) {
-            guard auth.isSignedIn else { return }
+            guard auth.isSignedIn else { notifications.forgetAccount(); return }
             await notifications.load()
         }
         .onAppear { privacy = PrivacySettings.load() }
