@@ -92,6 +92,9 @@ struct TripDetailView: View {
     @State private var cachedSpeeds: [Double] = []
     @State private var cachedRouteBreaks: [Int] = []
     @State private var cachedHiddenRuns: [[CLLocationCoordinate2D]] = []
+    /// «Проявить на карте» показывает только публичный маршрут: поездку, скрытую
+    /// целиком, проявлять нечего, и пункта меню у неё нет.
+    @State private var revealHasPublicRoute = true
     @State private var cachedHiddenLocks: [CLLocationCoordinate2D] = []
     /// Shape selection happens on data load, never during map expansion.
     @State private var localReplayInput = TripReplayInput.empty
@@ -575,7 +578,7 @@ struct TripDetailView: View {
                 }
             },
         ]
-        if !trip.isDraft, trip.endDate != nil {
+        if !trip.isDraft, trip.endDate != nil, revealHasPublicRoute {
             items.append(.init(
                 title: AppStrings.timelapseRevealTrip(lang.language),
                 systemImage: "sparkles",
@@ -1618,6 +1621,8 @@ struct TripDetailView: View {
             endMetres: t.hiddenParts?.endMetres ?? PrivacySettings.load().edgeMetres ?? 0,
             sections: t.hiddenParts?.sections ?? [], zone: HomeSettings.load().activeZone) : nil
         cachedHiddenRuns = (isOwn && !shouldMaskForFilming) ? (privacyResolution?.hiddenRuns.map { $0.map(\.coordinate) } ?? []) : []
+        // Пока точки не пришли, ответа нет: пункт остаётся, решает модель проявления.
+        revealHasPublicRoute = t.trackPoints.isEmpty || !(privacyResolution?.previewPoints.isEmpty ?? false)
         cachedHiddenLocks = (isOwn && !shouldMaskForFilming) ? (privacyResolution?.lockPoints ?? []) : []
         let mask = shouldMaskForFilming ? privacyResolution : nil
         let routeRuns: [[TrackPoint]]

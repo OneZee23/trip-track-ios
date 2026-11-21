@@ -18,6 +18,8 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     /// `TimelapseClock.flashDuration` после того, как линия дошла до конца, и только на ходу.
     @Published private(set) var flash: Float = 0
     var hasFocusedTrip: Bool { focusedTripID != nil }
+    /// Меш собран, а открывать на нём нечего: кнопок ролика и «Весь атлас» нет.
+    var revealsNothing: Bool { isPrepared && (mesh?.isEmpty ?? true) }
     private var reduceMotion = false
 
     private let mapViewModel: MyMapViewModel?
@@ -167,9 +169,12 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     private var currentTimeline: FogTimeline { clock.timeline(cutoff: cutoff, flash: flash) }
 
     private var initialTrips: [FogTimelineTrip] {
-        guard let focusedTripID,
-              let index = allTrips.firstIndex(where: { $0.id == focusedTripID }) else {
-            return allTrips
+        guard let focusedTripID else { return allTrips }
+        // Просили одну поездку, а публичного маршрута у неё нет (скрыта целиком,
+        // старая без превью): проявлять нечего. Весь атлас вместо неё человек
+        // не просил, и в ролик он уехал бы молча (ревью 0.9.6).
+        guard let index = allTrips.firstIndex(where: { $0.id == focusedTripID }) else {
+            return []
         }
         if showsWholeAtlas { return Array(allTrips[...index]) }
         return [allTrips[index]]

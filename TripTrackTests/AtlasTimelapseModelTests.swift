@@ -27,6 +27,20 @@ final class AtlasTimelapseModelTests: XCTestCase {
         XCTAssertEqual(model.openedKm, firstKm + secondKm * secondProgress, accuracy: 0.05)
     }
 
+    /// Поездка без публичного маршрута (скрыта целиком) не подменяется всем атласом:
+    /// человек просил одну поездку, и в ролик уехал бы весь атлас (ревью 0.9.6).
+    func testAFocusedTripWithoutAPublicRouteRevealsNothing() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let other = trip(id: uuid(1), date: start, offset: 0, lengthMetres: 1_000)
+        let model = AtlasTimelapseModel(timelineTrips: [other], focusedTripID: uuid(9))
+
+        await model.prepare(timelineTrips: [other], device: try metalDevice())
+        model.pause()
+
+        XCTAssertTrue(model.revealsNothing)
+        XCTAssertEqual(model.mesh?.segmentCount ?? 0, 0)
+    }
+
     func testReplayResetsCutoffDateAndDistance() async throws {
         let trips = [
             trip(id: uuid(1), date: Date(timeIntervalSince1970: 1_800_000_000),

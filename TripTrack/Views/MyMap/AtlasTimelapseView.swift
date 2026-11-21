@@ -122,7 +122,7 @@ struct AtlasTimelapseView: View {
     private var chrome: some View {
         VStack {
             HStack(alignment: .top) {
-                if model.hasFocusedTrip {
+                if model.hasFocusedTrip, !model.revealsNothing {
                     Button {
                         revealChrome()
                         Task { await model.setWholeAtlas(!model.showsWholeAtlas) }
@@ -154,9 +154,11 @@ struct AtlasTimelapseView: View {
                         model.replay()
                         model.play()
                     }
-                    chromeButton("square.and.arrow.up", label: AppStrings.timelapseSaveVideo(lang.language),
-                                 id: "atlas_timelapse_export") { startExport() }
-                        .disabled(exportProgress != nil || !model.isPrepared)
+                    if !model.revealsNothing {
+                        chromeButton("square.and.arrow.up", label: AppStrings.timelapseSaveVideo(lang.language),
+                                     id: "atlas_timelapse_export") { startExport() }
+                            .disabled(exportProgress != nil || !model.isPrepared)
+                    }
                     chromeButton("xmark", label: AppStrings.close(lang.language),
                                  id: "atlas_timelapse_close") { dismiss() }
                 }
