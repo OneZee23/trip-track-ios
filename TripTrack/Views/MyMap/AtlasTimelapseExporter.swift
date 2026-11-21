@@ -198,7 +198,9 @@ enum AtlasTimelapseExporter {
             try await proceed()
             while !input.isReadyForMoreMediaData {
                 // Отмена приходит и сюда, пока кодировщик занят: убирать за собой обязана
-                // и эта дверь.
+                // и эта дверь. И упавший писатель (диск кончился, кодировщик отняли) готов
+                // не будет никогда: без этой проверки полоса стояла бы до «Отмены».
+                if writer.status == .failed { throw abandon(writer.error ?? Failure.writer) }
                 do { try await Task.sleep(nanoseconds: 2_000_000) } catch { throw abandon(error) }
             }
             let appended: Bool = autoreleasepool {
