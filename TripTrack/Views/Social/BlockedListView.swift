@@ -42,7 +42,8 @@ struct BlockedListView: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
-            .padding(.bottom, 32)
+            // С 0.9.6 это страница стека «Я», и таб-бар стоит поверх списка.
+            .padding(.bottom, CustomTabBar.clearanceAboveSafeArea)
         }
         .background(c.bg)
         .toolbar(.hidden, for: .navigationBar)
