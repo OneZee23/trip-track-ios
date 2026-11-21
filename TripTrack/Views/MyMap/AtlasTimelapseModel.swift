@@ -70,6 +70,9 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
             return $0.id.uuidString < $1.id.uuidString
         }
         await installMesh(for: initialTrips)
+        // Экран закрыли, пока собирался меш: `.task` отменён, и запускать часы
+        // на ушедшем экране незачем (ревью 0.9.6).
+        guard !Task.isCancelled else { return }
         play()
     }
 
