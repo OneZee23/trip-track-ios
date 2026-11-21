@@ -52,7 +52,14 @@ struct AtlasTimelapseMapRepresentable: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: MapHostController, context: Context) {
-        controller.setAppearance(appearance)
+        // Вид ставится только при смене: `setAppearance` заказывает кадр, и на
+        // каждом тике проявления это был лишний кадр со СТАРЫМ порогом перед
+        // настоящим. Два кадра за виток главного цикла съедали запас из трёх
+        // drawable, и `nextDrawable` вставал на главном потоке (Sentry
+        // APPLE-IOS-1D, ревью 0.9.6).
+        if controller.appliedAppearance != appearance {
+            controller.setAppearance(appearance)
+        }
         context.coordinator.host = controller
         context.coordinator.onTap = onTap
         context.coordinator.pending = (mesh, cutoff, glowWindow, glowGain, glowFloor)
