@@ -66,6 +66,9 @@ struct JourneyDetailView: View {
     /// кружок на обзорной карте его всё равно не показывает — на герое стоит
     /// `.compact`.
     @State private var checkpointMarkers: [CheckpointMarker] = []
+    /// Снимки плеч, проверенные в режиме съёмки по полным трекам: их видит выбор
+    /// обложки. Пока плечи не дочитаны, список пуст (ревью 21 ноября 2026).
+    @State private var filmingPhotos: [TripPhoto] = []
     @State private var startName: String?
     @State private var farthestName: String?
     /// Обложка, выбранная руками, — снимок из плеч. Считается на загрузке, а не
@@ -720,7 +723,8 @@ struct JourneyDetailView: View {
     private var editSheet: some View {
         Group {
             if let journey {
-                JourneyEditSheet(journey: journey, photos: trips.flatMap { visiblePhotos(in: $0) })
+                JourneyEditSheet(journey: journey, photos: !isSocial && filmingMode.isActive
+                                 ? filmingPhotos : trips.flatMap { visiblePhotos(in: $0) })
                     .environmentObject(lang)
             }
         }
@@ -801,6 +805,7 @@ struct JourneyDetailView: View {
         coordinates = []
         routeBreaks = []
         coverPhoto = nil
+        filmingPhotos = []
         Task { @MainActor in
             let repository = CoreDataTripRepository(persistenceController: .shared)
             var full: [Trip] = []
@@ -815,6 +820,7 @@ struct JourneyDetailView: View {
             guard pass == filmingPass, filmingMode.isActive else { return }
             (coordinates, routeBreaks) = (result.points, result.breaks)
             coverPhoto = result.cover
+            filmingPhotos = result.photos
             checkpointMarkers = full.flatMap(markers(of:)).filter { result.checkpointIds.contains($0.id) }
         }
     }
@@ -823,11 +829,13 @@ struct JourneyDetailView: View {
     /// считается вне главного потока на плечах с точками.
     nonisolated private static func filmingGeometry(
         legs: [Trip], edge: Int?, zone: Zone?, coverPhotoId: UUID?
-    ) -> (points: [CLLocationCoordinate2D], breaks: [Int], cover: TripPhoto?, checkpointIds: Set<UUID>) {
+    ) -> (points: [CLLocationCoordinate2D], breaks: [Int], cover: TripPhoto?, checkpointIds: Set<UUID>,
+          photos: [TripPhoto]) {
         var points: [CLLocationCoordinate2D] = []
         var breaks: [Int] = []
         var cover: TripPhoto?
         var checkpointIds: Set<UUID> = []
+        var photos: [TripPhoto] = []
         for leg in legs {
             let resolution = HiddenPartsResolver.resolve(
                 points: leg.trackPoints, recordingBreaks: leg.recordingBreaks,
@@ -840,6 +848,10 @@ struct JourneyDetailView: View {
             }
             checkpointIds.formUnion(FilmingModeFilters.visibleCheckpoints(
                 leg.checkpoints, points: leg.trackPoints, resolution: resolution).map(\.id))
+            if !leg.trackPoints.isEmpty {
+                photos += FilmingModeFilters.visiblePhotos(leg.photos, points: leg.trackPoints,
+                                                           resolution: resolution, homeZone: zone)
+            }
             let route = resolution.previewPoints
             guard !route.isEmpty else { continue }
             let offset = points.count
@@ -847,7 +859,7 @@ struct JourneyDetailView: View {
             breaks.append(contentsOf: resolution.previewBreaks.filter { $0 > 0 && $0 < route.count }.map { $0 + offset })
             points.append(contentsOf: route)
         }
-        return (points, breaks.sorted(), cover, checkpointIds)
+        return (points, breaks.sorted(), cover, checkpointIds, photos)
     }
 
     private func routeGeometry(for legs: [Trip]) -> ([CLLocationCoordinate2D], [Int]) {
@@ -893,6 +905,9 @@ struct JourneyDetailView: View {
 
     private func visiblePhotos(in trip: Trip) -> [TripPhoto] {
         guard !isSocial, filmingMode.isActive else { return trip.photos }
+        // Без точек трека скрытое не вычислить, а пустой ответ резолвера
+        // пропустил бы любой снимок: в режиме съёмки такой снимок не показывается.
+        guard !trip.trackPoints.isEmpty else { return [] }
         let zone = HomeSettings.load().activeZone
         let resolution = HiddenPartsResolver.resolve(
             points: trip.trackPoints, recordingBreaks: trip.recordingBreaks,
