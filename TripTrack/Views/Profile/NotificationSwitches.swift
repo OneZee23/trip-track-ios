@@ -120,17 +120,26 @@ final class NotificationSwitches: ObservableObject {
 
     func load() async {
         guard !isLoaded else { return }
-        let task = loading ?? Task { await fetch() }
-        loading = task
+        let task: Task<Void, Never>
+        if let loading {
+            task = loading
+        } else {
+            // Поколение фиксируется здесь, а не в `fetch`: задача, созданная до
+            // выхода из аккаунта, но начавшаяся после, иначе прочитала бы уже
+            // новое поколение и сошла бы за свою.
+            let started = generation
+            task = Task { await fetch(started) }
+            loading = task
+        }
         await task.value
     }
 
     /// Загруженным считается только ответ сервера. Сбой оставляет тумблеры
     /// выключенными (`isEnabled: isLoaded`), и следующий вход спросит снова:
     /// записать нечего, пока неизвестно, что там сейчас.
-    private func fetch() async {
-        let started = generation
+    private func fetch(_ started: Int) async {
         defer { if started == generation { loading = nil } }
+        guard started == generation else { return }
         do {
             let res: NotificationSwitchesResponse = try await client.post(
                 APIEndpoint.notificationPrefsGet, body: EmptyRequest())
@@ -148,6 +157,7 @@ final class NotificationSwitches: ObservableObject {
     /// (ревью 0.9.6). Неотправленная правка прежнего аккаунта не уходит.
     func forgetAccount() {
         generation += 1
+        loading?.cancel()
         loading = nil
         saveTask?.cancel()
         saveTask = nil
