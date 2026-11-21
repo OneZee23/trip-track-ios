@@ -112,6 +112,30 @@ final class FilmingModeFiltersTests: XCTestCase {
         XCTAssertFalse(FilmingModeFilters.coverIsVisible(visible, points: [], resolution: empty, homeZone: nil))
     }
 
+    /// Сводка «Атласа» устаревает после правки скрытых участков, а проявление и ролик
+    /// маскируются по ней. Маска берёт скрытое из подробностей, когда они есть (ревью 0.9.6).
+    func testPublicPreviewMaskTakesHiddenPartsFromFreshDetails() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let points = (0..<21).map { index in
+            TrackPoint(latitude: 45 + Double(index) * 0.001, longitude: 39,
+                       speed: 10, timestamp: start.addingTimeInterval(Double(index) * 30))
+        }
+        var summary = Trip(startDate: start, endDate: points[20].timestamp)
+        summary.previewPolyline = Trip.encodePolyline(points.map(\.coordinate))
+        var detail = summary
+        detail.trackPoints = points
+        detail.hiddenParts = TripHiddenParts(sections: [HiddenSection(
+            id: UUID(), from: points[8].timestamp, to: points[12].timestamp)])
+
+        let masked = AtlasPublicPreviewMask.apply(trips: [summary], detailsById: [summary.id: detail],
+                                                  defaultEdge: 0, homeZone: nil)
+        let route = masked.first?.previewPolyline.map(Trip.decodePolyline) ?? []
+        XCTAssertFalse(route.isEmpty)
+        XCTAssertLessThan(route.count, points.count)
+        XCTAssertFalse(route.contains { abs($0.latitude - points[10].latitude) < 1e-7 },
+                       "скрытый кусок не должен попасть в маршрут проявления")
+    }
+
     func testLocationDotIsHiddenExceptOnRecordingScreen() {
         XCTAssertFalse(FilmingModeFilters.keepsLocationDot(isFilming: true,
             isRecordingScreen: false))

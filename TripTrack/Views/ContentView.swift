@@ -60,6 +60,10 @@ extension Notification.Name {
     static let openJourneyDetail = Notification.Name("openJourneyDetail")
     static let navigateToJourney = Notification.Name("navigateToJourney")
     static let tripPrivacyChanged = Notification.Name("tripPrivacyChanged")
+    /// Скрытые участки поездки сохранены. Object — `UUID` поездки. «Атлас» держит
+    /// сводки поездок в кэше, и без этого сигнала проявление и ролик брали бы
+    /// скрытое из прежней копии (ревью 0.9.6).
+    static let tripHiddenPartsChanged = Notification.Name("tripHiddenPartsChanged")
     /// Photo added or removed from a trip. Feed listens so the card's photo
     /// indicator refreshes without forcing a pull-to-refresh.
     static let tripPhotosChanged = Notification.Name("tripPhotosChanged")

@@ -12,8 +12,11 @@ enum AtlasPublicPreviewMask {
     static func apply(trips: [Trip], detailsById: [UUID: Trip],
                       defaultEdge: Int, homeZone: Zone?) -> [Trip] {
         trips.map { summary in
-            let parts = summary.hiddenParts ?? TripHiddenParts()
-            let needsMask = needsDetails(summary, defaultEdge: defaultEdge, homeZone: homeZone)
+            // Подробности свежее сводки: скрытые участки берутся из них, когда
+            // они есть, иначе маска резала бы по прежней правке.
+            let current = detailsById[summary.id] ?? summary
+            let parts = current.hiddenParts ?? TripHiddenParts()
+            let needsMask = needsDetails(current, defaultEdge: defaultEdge, homeZone: homeZone)
             guard needsMask else { return summary }
             guard let full = detailsById[summary.id], !full.trackPoints.isEmpty else {
                 var unavailable = summary

@@ -730,6 +730,7 @@ final class CoreDataTripRepository: TripRepository {
                 HiddenPhotoSync.reconcile(trip: trip, entity: entity, context: self.context)
             }
         }
+        NotificationCenter.default.post(name: .tripHiddenPartsChanged, object: tripId)
         guard Self.confirmation(of: entity) != .draft else { return }
         guard entity.serverCreatedAt != nil || !entity.isPrivate else { return }
         let action: SyncOperation.Action = entity.serverCreatedAt == nil ? .upload : .update

@@ -341,8 +341,11 @@ final class MyMapViewModel: ObservableObject {
         // .revealedLayerChanged: финиш поездки и фоновая сборка после
         // обновления пишут открытое мимо этого объекта, прямо в свой контекст
         // CoreData, — без подписки туман не двинулся бы до перезапуска.
+        // .tripHiddenPartsChanged: сводки в `cachedTrips` несут скрытые участки,
+        // по ним маскируются проявление, ролик и режим съёмки.
         for name: Notification.Name in [.territoryRebuilt, .tripRecordingEnded, .tripDeleted,
-                                        .syncPullCompleted, .revealedLayerChanged] {
+                                        .syncPullCompleted, .revealedLayerChanged,
+                                        .tripHiddenPartsChanged] {
             NotificationCenter.default.addObserver(
                 forName: name, object: nil, queue: .main
             ) { [weak self] _ in
@@ -646,25 +649,31 @@ final class MyMapViewModel: ObservableObject {
     }
 
     func publicPreviewTrips(tripManager: TripManager, only tripId: UUID? = nil) async -> [Trip] {
-        let availableTrips = cachedTrips.isEmpty ? tripManager.fetchTripsForMap() : cachedTrips
         let candidates: [Trip]
+        var freshDetail: Trip?
         if let tripId {
-            if let summary = availableTrips.first(where: { $0.id == tripId }) {
-                candidates = [summary]
-            } else if let detail = await tripManager.tripDetailAsync(id: tripId) {
+            // Одна поездка — свежей копией из базы, а не сводкой из кэша:
+            // её скрытые участки могли поменять минуту назад на этом же
+            // экране, и ролик показал бы их (ревью 0.9.6).
+            if let detail = await tripManager.tripDetailAsync(id: tripId) {
+                freshDetail = detail
                 candidates = [detail]
+            } else if let summary = (cachedTrips.isEmpty ? tripManager.fetchTripsForMap() : cachedTrips)
+                .first(where: { $0.id == tripId }) {
+                candidates = [summary]
             } else {
                 return []
             }
         } else {
-            candidates = availableTrips
+            candidates = cachedTrips.isEmpty ? tripManager.fetchTripsForMap() : cachedTrips
         }
 
         let sourceTrips = candidates.filter { !$0.isDraft && $0.endDate != nil }
         let defaultEdge = PrivacySettings.load().edgeMetres ?? 0
         let homeZone = HomeSettings.load().activeZone
         var detailsById: [UUID: Trip] = [:]
-        for trip in sourceTrips where AtlasPublicPreviewMask.needsDetails(
+        if let freshDetail { detailsById[freshDetail.id] = freshDetail }
+        for trip in sourceTrips where detailsById[trip.id] == nil && AtlasPublicPreviewMask.needsDetails(
             trip, defaultEdge: defaultEdge, homeZone: homeZone
         ) {
             if let detail = await tripManager.tripDetailAsync(id: trip.id) {
