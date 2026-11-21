@@ -60,6 +60,10 @@ struct SettingsScreen: View {
     @ObservedObject private var plusAccess = PlusAccess.shared
     /// Дом входит в подпись строки «Приватность».
     @ObservedObject private var home = HomeManager.shared
+    /// Сводка приватности говорит, что скрыто ПО ФАКТУ: режим съёмки бывает
+    /// включён и сам, на время записи экрана, а `privacy.filmingManual` знает
+    /// только про тумблер (ревью 0.9.6).
+    @ObservedObject private var filmingMode = FilmingModeManager.shared
 
     /// Копия локальной приватности ради подписи строки «Приватность».
     /// Перечитывается по уведомлениям `PrivacySettings.save()` и на каждом
@@ -208,7 +212,7 @@ struct SettingsScreen: View {
     /// угадываем.
     private func privacySummary(_ l: LanguageManager.Language) -> String {
         var parts: [String] = []
-        if privacy.filmingManual {
+        if filmingMode.isActive {
             parts.append(AppStrings.privacySummaryFilming(l))
         }
         if home.settings.activeZone != nil {
