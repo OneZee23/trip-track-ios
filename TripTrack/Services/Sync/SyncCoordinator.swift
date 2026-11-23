@@ -243,9 +243,14 @@ final class SyncCoordinator {
     /// as `pendingUpload`, so the queue re-pushes it. Local authoritative.
     private func reconcileAfterPull(counts: SyncPullResponse.OwnedCounts) async {
         let ctx = PersistenceController.shared.container.viewContext
-        let localTrips = countSyncedAlive(ctx, entity: TripEntity.fetchRequest())
-        let localVehicles = countSyncedAlive(ctx, entity: VehicleEntity.fetchRequest())
-        let localPhotos = countSyncedAlive(ctx, entity: TripPhotoEntity.fetchRequest())
+        // The counts run on a background context. On the view context they waited for the store on the
+        // main thread after every pull, and Sentry caught a two-second hang right here (APPLE-IOS-1K, 0.9.5).
+        let counter = PersistenceController.shared.container.newBackgroundContext()
+        let (localTrips, localVehicles, localPhotos) = await counter.perform {
+            (Self.countSyncedAlive(counter, entity: TripEntity.fetchRequest()),
+             Self.countSyncedAlive(counter, entity: VehicleEntity.fetchRequest()),
+             Self.countSyncedAlive(counter, entity: TripPhotoEntity.fetchRequest()))
+        }
 
         let tripsLost = localTrips > counts.trips
         let vehiclesLost = localVehicles > counts.vehicles
@@ -311,7 +316,7 @@ final class SyncCoordinator {
         }
     }
 
-    private func countSyncedAlive<T: NSManagedObject>(
+    private nonisolated static func countSyncedAlive<T: NSManagedObject>(
         _ ctx: NSManagedObjectContext, entity request: NSFetchRequest<T>,
     ) -> Int {
         request.predicate = NSPredicate(
