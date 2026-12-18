@@ -16,7 +16,17 @@
   (31/31) и связанные наборы (92/92) зелёные; сборка `Release`
   `generic/platform=iOS` (`arm64`) без ошибок и без предупреждений; живой
   рендер ленты в симуляторе против прода проверен (`POST /social/feed` 200).
-- Архив, загрузка в App Store Connect, отправка dSYM в Sentry, оформление на
-  12 языках и отправка на ревью (ручной выпуск): в процессе.
 - Android: готовится параллельно сборка `0.9.7 (23)` с той же умной лентой
   и публикацией в Google Play (ручной выпуск).
+
+## Архив и загрузка 18 декабря 2026 года
+
+Время московское (UTC+3). Исходный коммит `51be531c268b10b1fbfecc35f0670d490ff9dcce`.
+
+- В 13:34:07 запущен `bash archive-111.sh`. В 13:44:19 завершились сборка Release и проверка `python3 verify.py`. Архив хранится в `~/Desktop/TripTrack/ASC/TripTrack-0.9.7-111.xcarchive`. Логи и `archive-verification.json` лежат рядом в `build-111-verification/`.
+- SHA-256 дерева архива `55d4cd3cbcd3f4101fd06bae7f4ff31d4460b580253ef5d062d0aeece54fb154`. Для каждого файла в порядке сортировки путей в хеш входят относительный путь в UTF-8, нулевой байт и 32 байта SHA-256 содержимого.
+- Подпись Apple Development проверена через `codesign --verify --deep --strict`. UUID приложения и Live Activity совпали с соответствующими dSYM. Подтверждены версия 0.9.7 (111), iOS SDK 27.2, Core Data v26, production API, наличие Sentry DSN и фоновый режим location. В бинарнике нет отладочных флагов (47 из исходников плюс контрольный список), в приложении нет тестового каталога StoreKit. Отслеживаемые файлы не изменились. В логе архива есть предупреждения Swift об изоляции и Sendable.
+- В 13:44:25 запущен `bash upload-111.sh`. В 13:44:26 Xcode завершил экспорт с кодом 70 до отправки файла. Ошибка `exportArchive Failed to Use Accounts`. Сообщение Xcode: “App Store Connect access for ‘J52AX8YA9Y’ is required. Ensure that your Apple Account usernames and passwords are correct in Accounts settings.” Доступного локального ключа команды ASC не найдено.
+- В 13:46:33 `node check-111.mjs` вернул `MISSING`. В App Store остаётся 0.9.5 (106), `READY_FOR_SALE`. Версия 0.9.7 не создана, сборка не привязана, MANUAL не сохранён, заявка на ревью не отправлена. Анкеты не менялись.
+- `sentry-cli info` подтвердил `triptrack-m9/apple-ios`. Оба dSYM готовы, отправка отложена до загрузки в Apple. Локально готовы What to Test (ru, en-US), `review-notes-097.txt` и 12 файлов в `~/Desktop/TripTrack/ASC/whatsnew-0.9.7/`. Тексты в ASC не записывались.
+- После восстановления доступа команды в Xcode повторить загрузку проверенного архива, отправить dSYM и дождаться VALID. Затем записать и сверить тексты, привязать 111, подтвердить MANUAL и отправить на ревью.
