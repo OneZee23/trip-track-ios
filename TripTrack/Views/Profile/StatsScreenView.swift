@@ -60,7 +60,6 @@ struct StatsScreenView: View {
     /// защита от второго нажатия.
     @State private var loadingRecordId: String?
     @State private var toastItem: ToastItem?
-    @State private var localTrips: [Trip] = []
     @State private var showRewind2026 = false
 
     var body: some View {
@@ -129,14 +128,8 @@ struct StatsScreenView: View {
             }
         }
         .fullScreenCover(isPresented: $showRewind2026) {
-            Rewind2026View(
-                summary: Rewind2026Summary.build(
-                    trips: localTrips,
-                    vehicles: SettingsManager.shared.vehicles,
-                    displayName: AuthService.shared.userName
-                ),
-                tripManager: tripManager
-            )
+            Rewind2026View(tripManager: tripManager, vehicles: SettingsManager.shared.vehicles,
+                           displayName: AuthService.shared.userName)
             .environmentObject(lang)
         }
         .toast(item: $toastItem)
@@ -1205,7 +1198,6 @@ struct StatsScreenView: View {
             )
         }.value
         guard !Task.isCancelled, generation == loadGeneration else { return }
-        localTrips = isRemote ? [] : trips
         agg = computed
         // Park on the newest month that holds a trip, not on an empty «now».
         if let last = computed.lastTripDate { anchor = last }

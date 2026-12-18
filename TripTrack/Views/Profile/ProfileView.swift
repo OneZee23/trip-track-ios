@@ -221,6 +221,7 @@ struct ProfileView: View {
     @FocusState private var historySearchFocused: Bool
     @State private var showsProfileSections = false
     @State private var showRewind2026 = false
+    @State private var rewindTotals = Rewind2026BannerCard.Totals()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Which awards are earned — the one thing `AchievementDetailView` needs
     /// that a badge id cannot carry. Resolved by the award destinations
@@ -400,14 +401,7 @@ struct ProfileView: View {
                         }
 
                         if WinterSeason.showsRewind2026Banner(), agg != nil {
-                            Rewind2026BannerCard(
-                                summary: Rewind2026Summary.build(
-                                    trips: allTrips,
-                                    vehicles: settings.vehicles,
-                                    displayName: auth.userName
-                                ),
-                                onTap: { showRewind2026 = true }
-                            )
+                            Rewind2026BannerCard(totals: rewindTotals) { showRewind2026 = true }
                             .padding(.horizontal, 16)
                             .padding(.bottom, 12)
                         }
@@ -745,14 +739,7 @@ struct ProfileView: View {
         }
 #endif
         .fullScreenCover(isPresented: $showRewind2026) {
-            Rewind2026View(
-                summary: Rewind2026Summary.build(
-                    trips: allTrips,
-                    vehicles: settings.vehicles,
-                    displayName: auth.userName
-                ),
-                tripManager: mapVM.tripManager
-            )
+            Rewind2026View(tripManager: mapVM.tripManager, vehicles: settings.vehicles, displayName: auth.userName)
             .environmentObject(lang)
         }
         .sheet(isPresented: $showNameEditor) {
@@ -2039,6 +2026,7 @@ struct ProfileView: View {
         var trips: [Trip] { library.trips }
         let kmByDay: [Date: Double]
         let maxKmDay: Double
+        var rewindTotals = Rewind2026BannerCard.Totals()
 
         init(trips: [Trip], calendar: Calendar) {
             // The repository already sorts newest-first. Keep this invariant
@@ -2047,6 +2035,10 @@ struct ProfileView: View {
             self.library = ProfileHistoryLibrary(trips: sortedTrips)
             var byDay: [Date: Double] = [:]
             for trip in sortedTrips {
+                if Rewind2026Summary.eligible(trip, calendar: calendar) {
+                    rewindTotals.count += 1
+                    rewindTotals.metres += max(0, trip.distance)
+                }
                 byDay[calendar.startOfDay(for: trip.startDate), default: 0] += trip.distance / 1000
             }
             self.kmByDay = byDay
@@ -2086,6 +2078,7 @@ struct ProfileView: View {
         settings.reconcilePinnedTrips(historyLibrary.trips)
         kmByDay = crunched.history.kmByDay
         maxKmDay = crunched.history.maxKmDay
+        rewindTotals = crunched.history.rewindTotals
         // Every path that reloads the library lands here — a deleted trip has
         // to leave the filtered list too, or its card stays and opens an empty
         // detail screen.

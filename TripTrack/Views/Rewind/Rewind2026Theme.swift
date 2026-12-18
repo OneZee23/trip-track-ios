@@ -1,194 +1,150 @@
 import SwiftUI
 
-/// Visual tokens for TripTrack Rewind 2026 — built strictly from TripTrack's own
-/// materials: Brand Night Navy (`#0C1122`, matching `empty_trips` & `empty_map`),
-/// Archival Warm Paper (`#F4EFE6`), deep ink (`#1C1C21`), and ONE accent
-/// (`AppTheme.accent` terracotta `#C2452B` / warm amber on night navy).
+extension EnvironmentValues {
+    /// Still renders use the final frame of each animation, including the Atlas.
+    @Entry var rewindStaticFrame: Bool = false
+}
+
 enum Rewind2026Theme {
     enum Surface {
-        case nightNavy
-        case warmPaper
+        case nightNavy, winter, warmPaper, ice, peach, mint
+
+        var isDark: Bool { self == .nightNavy || self == .winter }
 
         var background: Color {
             switch self {
-            case .nightNavy: return Rewind2026Theme.navyBg
-            case .warmPaper: return Rewind2026Theme.paperBg
+            case .nightNavy: return Color(red: 0.05, green: 0.09, blue: 0.17)
+            case .winter: return Color(red: 0.09, green: 0.19, blue: 0.35)
+            case .warmPaper: return Color(red: 1, green: 0.982, blue: 0.95)
+            case .ice: return Color(red: 0.91, green: 0.95, blue: 1)
+            case .peach: return Color(red: 1, green: 0.925, blue: 0.83)
+            case .mint: return Color(red: 0.89, green: 0.956, blue: 0.92)
             }
         }
 
-        var ink: Color {
-            switch self {
-            case .nightNavy: return Rewind2026Theme.navyInk
-            case .warmPaper: return Rewind2026Theme.paperInk
-            }
-        }
-
-        var muted: Color {
-            switch self {
-            case .nightNavy: return Rewind2026Theme.navyMuted
-            case .warmPaper: return Rewind2026Theme.paperMuted
-            }
-        }
-
-        var rule: Color {
-            switch self {
-            case .nightNavy: return Rewind2026Theme.navyRule
-            case .warmPaper: return Rewind2026Theme.paperRule
-            }
-        }
-
-        var accent: Color {
-            switch self {
-            case .nightNavy: return Rewind2026Theme.nightAccent
-            case .warmPaper: return AppTheme.accent
-            }
-        }
-
-        var preferredScheme: ColorScheme {
-            switch self {
-            case .nightNavy: return .dark
-            case .warmPaper: return .light
-            }
-        }
+        var ink: Color { isDark ? .white : Color(red: 0.08, green: 0.14, blue: 0.25) }
+        var muted: Color { ink.opacity(0.74) }
+        var rule: Color { ink.opacity(0.18) }
+        var accent: Color { isDark ? Rewind2026Theme.amber : AppTheme.accent }
+        var preferredScheme: ColorScheme { isDark ? .dark : .light }
     }
 
-    // MARK: - Night Navy (exact pixel match to TripTrack's 16-bit road illustrations)
-    static let navyBg = Color(red: 12 / 255, green: 17 / 255, blue: 34 / 255)      // #0C1122
-    static let navyElevated = Color(red: 21 / 255, green: 29 / 255, blue: 52 / 255) // #151D34
-    static let navyInk = Color(red: 244 / 255, green: 239 / 255, blue: 230 / 255)  // #F4EFE6 warm white
-    static let navyMuted = Color(red: 146 / 255, green: 158 / 255, blue: 180 / 255) // #929EB4 (≥ 5.8:1)
-    static let navyRule = Color(red: 244 / 255, green: 239 / 255, blue: 230 / 255).opacity(0.12)
-    static let nightAccent = Color(red: 240 / 255, green: 138 / 255, blue: 36 / 255) // #F08A24 warm amber
-
-    // MARK: - Archival Warm Paper (TripTrack road journal)
-    static let paperBg = Color(red: 244 / 255, green: 239 / 255, blue: 230 / 255)  // #F4EFE6
-    static let paperElevated = Color(red: 251 / 255, green: 248 / 255, blue: 243 / 255) // #FBF8F3
-    static let paperInk = Color(red: 28 / 255, green: 28 / 255, blue: 33 / 255)    // #1C1C21
-    static let paperMuted = Color(red: 109 / 255, green: 105 / 255, blue: 97 / 255) // #6D6961 (≥ 5.1:1)
-    static let paperRule = Color(red: 28 / 255, green: 28 / 255, blue: 33 / 255).opacity(0.12)
-
+    static let amber = Color(red: 1, green: 0.69, blue: 0.25)
     static let pixelFontName = "PressStart2P-Regular"
 
-    // MARK: - Asset Names
     enum Art {
-        static let winterHighway = "Rewind2026/rewind_winter_highway"
-        static let atlas2026 = "Rewind2026/rewind_2026_atlas"
-        static let horizon2027 = "Rewind2026/rewind_2027_horizon"
-        static let campfireRoad = "Rewind2026/rewind_campfire_road"
+        static let cover = "Rewind2026/winter_drive"
+        static let mountains = "Rewind2026/mountain_drive"
+        static let letter = "Rewind2026/winter_letter"
+        static let globe = "Rewind2026/world_drive"
+        static let author = "Rewind2026/author"
+    }
 
-        static let planV1 = "Rewind2026/rewind_plan_v1"
-        static let planOffline = "Rewind2026/rewind_plan_offline"
-        static let planCarPlay = "Rewind2026/rewind_plan_carplay"
-        static let planClubs = "Rewind2026/rewind_plan_clubs"
-        static let planStats = "Rewind2026/rewind_plan_stats"
-        static let planWeb = "Rewind2026/rewind_plan_web"
+    static let date = LocalizedDateFormatter.templates("dMMMM")
+    static let months = LocalizedDateFormatter.patterns("LLLL")
+
+    static func trips(_ count: Int, _ language: LanguageManager.Language) -> String {
+        "\(count.formatted(.number.locale(language.locale))) \(AppStrings.nounTrips(language, count))"
     }
 }
 
-/// Subtle single-pixel snow reserved ONLY for the Night Navy cover sky.
-/// Crisp 2pt pixels on an integer grid; freezes cleanly under Reduce Motion.
-struct RewindCoverSnow: View {
-    var flakeCount: Int = 22
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private struct Flake {
-        let x: Double
-        let y: Double
-        let speed: Double
-        let sway: Double
-        let freq: Double
-        let size: CGFloat
-        let alpha: Double
-    }
-
-    private let flakes: [Flake]
-
-    init(flakeCount: Int = 22) {
-        self.flakeCount = flakeCount
-        self.flakes = (0..<flakeCount).map { i in
-            let fi = Double(i)
-            let r1 = Self.hash(fi * 12.9898 + 1.23)
-            let r2 = Self.hash(fi * 78.233 + 4.56)
-            let r3 = Self.hash(fi * 37.719 + 7.89)
-            return Flake(
-                x: r1,
-                y: r2,
-                speed: 10 + r3 * 16,
-                sway: 3 + r1 * 5,
-                freq: 0.30 + r2 * 0.45,
-                size: r3 > 0.78 ? 3 : 2,
-                alpha: 0.16 + r3 * 0.30
-            )
-        }
-    }
-
-    private static func hash(_ value: Double) -> Double {
-        let s = sin(value) * 43758.5453
-        return s - floor(s)
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: reduceMotion)) { timeline in
-            let elapsed = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                guard size.width > 10, size.height > 10 else { return }
-                let skyHeight = size.height * 0.62
-                for flake in flakes {
-                    let rawY = (flake.y * skyHeight + elapsed * flake.speed)
-                        .truncatingRemainder(dividingBy: skyHeight)
-                    let rawX = flake.x * size.width + sin(elapsed * flake.freq + flake.x * 6.28) * flake.sway
-                    let px = floor(rawX / 2) * 2
-                    let py = floor(rawY / 2) * 2
-                    let fade = max(0, 1 - (py / skyHeight) * 0.75)
-                    let rect = CGRect(x: px, y: py, width: flake.size, height: flake.size)
-                    context.fill(Path(rect), with: .color(Rewind2026Theme.navyInk.opacity(flake.alpha * fade)))
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Top segmented progress bar that adapts cleanly to both Night Navy and Warm Paper spreads.
-struct RewindProgressBar: View {
-    let count: Int
-    let currentIndex: Int
-    let progress: Double
+struct RewindArtwork: View {
+    let asset: String
     let surface: Rewind2026Theme.Surface
+    var snow = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rewindStaticFrame) private var staticFrame
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<count, id: \.self) { idx in
-                GeometryReader { geo in
-                    let fillFraction: Double = {
-                        if idx < currentIndex { return 1 }
-                        if idx == currentIndex { return max(0, min(1, progress)) }
-                        return 0
-                    }()
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(surface.ink.opacity(0.16))
-                        Capsule()
-                            .fill(surface.ink.opacity(idx == currentIndex ? 0.92 : 0.70))
-                            .frame(width: geo.size.width * fillFraction)
+        ZStack {
+            if snow {
+                TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion || staticFrame)) { timeline in
+                    let time = reduceMotion || staticFrame ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                    Canvas { context, size in
+                        guard size.height > 1 else { return }
+                        for index in 1...34 {
+                            let t = Double(index)
+                            let x = size.width * (0.5 + 0.47 * sin(t * 1.7)) + 4 * sin(time * 0.6 + t)
+                            let y = (t * 91 + time * (7 + Double(index % 8))).truncatingRemainder(
+                                dividingBy: size.height)
+                            let radius = CGFloat(1 + index % 3) * 0.82
+                            let rect = CGRect(x: x, y: y, width: radius * 2, height: radius * 2)
+                            let alpha = sin(.pi * y / size.height) * (surface.isDark ? 0.72 : 0.3)
+                            context.fill(Path(ellipseIn: rect), with: .color(surface.ink.opacity(alpha)))
+                        }
                     }
                 }
-                .frame(height: 2.5)
+                ForEach(0..<4, id: \.self) { index in
+                    GeometryReader { geo in
+                        let x = [0.10, 0.84, 0.24, 0.94][index]
+                        let y = [0.30, 0.11, 0.06, 0.42][index]
+                        Image(systemName: index.isMultiple(of: 2) ? "snowflake" : "sparkle")
+                            .font(.system(size: index < 2 ? 21 : 13, weight: .bold))
+                            .foregroundStyle(
+                                index.isMultiple(of: 2)
+                                    ? Color(red: 0.50, green: 0.71, blue: 0.96) : Rewind2026Theme.amber
+                            )
+                            .rotationEffect(.degrees(index.isMultiple(of: 2) ? -16 : 9))
+                            .position(x: geo.size.width * x, y: geo.size.height * y)
+                    }
+                }
             }
+            Image(asset)
+                .resizable()
+                .scaledToFit()
+                .padding(.top, snow ? 10 : 0)
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
-/// Crisp 1pt editorial divider matching the active surface.
-struct RewindRule: View {
+/// The illustration shrinks first. Long translations can still scroll on a small phone.
+struct RewindPage<Hero: View, Copy: View>: View {
     let surface: Rewind2026Theme.Surface
+    var heroHeight: CGFloat = 0.43
+    @ViewBuilder let hero: () -> Hero
+    @ViewBuilder let copy: () -> Copy
 
     var body: some View {
-        Rectangle()
-            .fill(surface.rule)
-            .frame(height: 1)
+        GeometryReader { geo in
+            let height = min(geo.size.height * heroHeight, geo.size.width * 0.88)
+            ViewThatFits(in: .vertical) {
+                layout(height: height)
+                layout(height: height * 0.64)
+                layout(height: height * 0.52, compact: true)
+                ScrollView { layout(height: height * 0.64, compact: true) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .foregroundStyle(surface.ink)
+        .multilineTextAlignment(.center)
+    }
+
+    private func layout(height: CGFloat, compact: Bool = false) -> some View {
+        VStack(spacing: compact ? 10 : (height > 150 ? 26 : 16)) {
+            hero().frame(height: height)
+            VStack(spacing: compact ? 7 : 13, content: copy)
+                .padding(.horizontal, compact ? 16 : 24)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, compact ? 3 : 8)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension Text {
+    func rewindTitle(_ size: CGFloat = 40) -> some View {
+        font(.inter(size, weight: .black))
+            .tracking(-size * 0.038)
+            .lineLimit(2)
+            .minimumScaleFactor(0.66)
+    }
+
+    func rewindBody() -> some View {
+        font(.interScaled(17, weight: .medium))
+            .lineSpacing(4)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

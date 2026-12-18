@@ -322,6 +322,15 @@ enum DebugMapSeed {
             return
         }
 
+        // Keep the annual review fixture reproducible after the calendar rolls over.
+        let referenceDate: Date
+        if ProcessInfo.processInfo.arguments.contains("-debug-rewind-2026") {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .current
+            referenceDate = calendar.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 12)) ?? Date()
+        } else {
+            referenceDate = Date()
+        }
         for route in routes {
         for pass in 0..<route.repeats {
             // Real GPS never repeats itself: every pass wanders a few metres
@@ -339,7 +348,7 @@ enum DebugMapSeed {
                     )
                 }
             let start = Calendar.current.date(
-                byAdding: .day, value: -(route.daysAgo + pass * 2), to: Date()) ?? Date()
+                byAdding: .day, value: -(route.daysAgo + pass * 2), to: referenceDate) ?? referenceDate
             let seconds = Double(coordinates.count) * 24
 
             let trip = TripEntity(context: context)

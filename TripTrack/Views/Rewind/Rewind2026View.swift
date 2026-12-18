@@ -1,268 +1,241 @@
 import SwiftUI
 
-/// Full-screen Rewind 2026 road-journal experience.
-///
-/// Alternates TripTrack's two authentic materials — Night Navy (`#0C1122`) for
-/// 16-bit pixel-art vignettes & maps, and Archival Warm Paper (`#F4EFE6`) for
-/// Swiss odometer figures, thank-you letter, 2027 roadmap, and share studio.
 struct Rewind2026View: View {
-    let summary: Rewind2026Summary
     let tripManager: TripManager
+    let vehicles: [Vehicle]
+    let displayName: String?
 
-    @EnvironmentObject private var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @EnvironmentObject private var lang: LanguageManager
+    @State private var summary: Rewind2026Summary?
 
-    enum SlideKind: Hashable {
-        case cover
-        case numbers
-        case atlas
-        case highlight
-        case gift
-        case thanks
-        case plans2027
-        case share
+    var body: some View {
+        Group {
+            if let summary {
+                Rewind2026Stories(summary: summary)
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    Rewind2026Theme.Surface.winter.background.ignoresSafeArea()
+                    ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }
+                    .foregroundStyle(.white)
+                    .padding()
+                    .accessibilityLabel(AppStrings.close(lang.language))
+                }
+            }
+        }
+        .task {
+            guard summary == nil else { return }
+            summary = await Rewind2026Summary.load(
+                tripManager: tripManager, vehicles: vehicles, displayName: displayName)
+        }
+    }
+}
+
+struct Rewind2026Stories: View {
+    enum Slide: String, Hashable {
+        case cover, numbers, atlas, highlight, vehicle, gift, community, plans, thanks
 
         var surface: Rewind2026Theme.Surface {
             switch self {
-            case .cover, .atlas, .highlight, .gift:
-                return .nightNavy
-            case .numbers, .thanks, .plans2027, .share:
-                return .warmPaper
+            case .cover, .plans: return .winter
+            case .atlas, .gift: return .nightNavy
+            case .numbers: return .warmPaper
+            case .highlight: return .peach
+            case .vehicle, .thanks: return .ice
+            case .community: return .mint
             }
         }
-    }
 
-    @State private var currentIndex = 0
-    @State private var slideProgress: Double = 0
-    @State private var isHolding = false
-    @State private var dragOffset: CGFloat = 0
-    @State private var showTimelapse2026 = false
-    @State private var showTipJar = false
-    @State private var didUnlockVeteran = false
-
-    private let slideDuration: TimeInterval = 7.0
-    private let tickInterval: TimeInterval = 0.05
-
-    private var slides: [SlideKind] {
-        switch summary.tier {
-        case .zeroTrips:
-            return [.cover, .thanks, .plans2027, .share]
-        case .starter:
-            var list: [SlideKind] = [.cover, .numbers]
-            if summary.hasTimelapseRoutes { list.append(.atlas) }
-            list.append(contentsOf: [.gift, .thanks, .plans2027, .share])
-            return list
-        case .full:
-            return [.cover, .numbers, .atlas, .highlight, .gift, .thanks, .plans2027, .share]
+        static func deck(for summary: Rewind2026Summary) -> [Self] {
+            var result: [Self] = [.cover]
+            if summary.tripCount > 0 {
+                result.append(.numbers)
+                if summary.hasTimelapseRoutes { result.append(.atlas) }
+                if summary.tier == .full {
+                    result.append(.highlight)
+                    if summary.topVehicle != nil { result.append(.vehicle) }
+                }
+                result.append(.gift)
+            }
+            result += [.community, .plans, .thanks]
+            return result
         }
     }
 
-    private var activeSlide: SlideKind {
-        slides[max(0, min(currentIndex, slides.count - 1))]
+    let summary: Rewind2026Summary
+    let slides: [Slide]
+    @State private var index: Int
+    @State private var showPoster = false
+    @EnvironmentObject private var lang: LanguageManager
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(summary: Rewind2026Summary, start: Slide = .cover) {
+        self.summary = summary
+        let slides = Slide.deck(for: summary)
+        self.slides = slides
+        _index = State(initialValue: slides.firstIndex(of: start) ?? 0)
     }
 
-    private var activeSurface: Rewind2026Theme.Surface {
-        activeSlide.surface
-    }
-
-    /// Pause auto-advance on interactive slides (Atlas Timelapse, Plans, Share) or under VoiceOver / Reduce Motion.
-    private var shouldAutoAdvance: Bool {
-        guard !isHolding, !showTimelapse2026, !showTipJar, !reduceMotion, !voiceOverEnabled else {
-            return false
-        }
-        switch activeSlide {
-        case .cover, .numbers, .highlight, .gift, .thanks:
-            return true
-        case .atlas, .plans2027, .share:
-            return false
-        }
-    }
+    private var slide: Slide { slides[index] }
+    private var surface: Rewind2026Theme.Surface { slide.surface }
 
     var body: some View {
-        ZStack {
-            activeSurface.background
-                .ignoresSafeArea()
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: activeSurface)
-
-            // Tap zones behind interactive controls (left 30% back, right 70% next)
-            GeometryReader { geo in
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { location in
-                        if location.x < geo.size.width * 0.30 {
-                            goBack()
-                        } else {
-                            goNext()
-                        }
-                    }
-                    .onLongPressGesture(minimumDuration: 0.2, pressing: { pressing in
-                        isHolding = pressing
-                    }, perform: {})
-            }
-            .ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                topBar
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
-
-                slideContent(activeSlide)
-                    .id(currentIndex)
-                    .transition(.opacity)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            header
+            page
+                .id(slide)
+                .transition(.opacity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("rewind_page_\(slide.rawValue)")
+            controls
+        }
+        .foregroundStyle(surface.ink)
+        .background(surface.background.ignoresSafeArea())
+        .preferredColorScheme(surface.preferredScheme)
+        .simultaneousGesture(swipes)
+        .task(id: slide) {
+            if slide == .gift, summary.eligibleForVeteran2026, BadgeManager.unlock(id: "veteran_2026") != nil {
+                Haptics.success()
             }
         }
-        .offset(y: max(0, dragOffset))
-        .gesture(
-            DragGesture(minimumDistance: 24)
-                .onChanged { value in
-                    if value.translation.height > 0 && abs(value.translation.height) > abs(value.translation.width) {
-                        dragOffset = value.translation.height
-                    }
-                }
-                .onEnded { value in
-                    if value.translation.height > 120 {
-                        dismiss()
-                    } else {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
-                            dragOffset = 0
-                        }
-                    }
-                }
-        )
-        .statusBarHidden(false)
-        .preferredColorScheme(activeSurface.preferredScheme)
-        .task(id: currentIndex) {
-            slideProgress = 0
-            if activeSlide == .gift {
-                unlockVeteranBadgeIfNeeded()
-            }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
-                guard !Task.isCancelled else { return }
-                guard shouldAutoAdvance else { continue }
-                slideProgress += tickInterval / slideDuration
-                if slideProgress >= 1.0 {
-                    goNext()
-                    return
-                }
-            }
-        }
-        .fullScreenCover(isPresented: $showTimelapse2026) {
-            AtlasTimelapseView(
-                mapViewModel: MyMapViewModel.shared,
-                tripManager: tripManager,
-                year: 2026,
-                cameraRect: nil,
-                appearance: AtlasMapAppearance.saved,
-                captionTag: "2026",
-                endCardLine: AppStrings.rewind2026PosterTitle(lang.language)
-            )
-            .environmentObject(lang)
-        }
-        .sheet(isPresented: $showTipJar) {
-            TipJarSheet()
+        .sheet(isPresented: $showPoster) {
+            Rewind2026ShareSlide(summary: summary)
                 .environmentObject(lang)
-                .presentationDetents([.medium])
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rewind_2026_screen")
     }
 
-    private var topBar: some View {
-        VStack(spacing: 12) {
-            RewindProgressBar(
-                count: slides.count,
-                currentIndex: currentIndex,
-                progress: shouldAutoAdvance ? slideProgress : 1.0,
-                surface: activeSurface
-            )
-
-            HStack(alignment: .center) {
-                HStack(spacing: 6) {
-                    Text("TRIPTRACK")
-                        .font(.custom(Rewind2026Theme.pixelFontName, size: 9))
-                        .foregroundStyle(activeSurface.ink)
-                    Text("2026")
-                        .font(.inter(12, weight: .bold).monospacedDigit())
-                        .foregroundStyle(activeSurface.accent)
+    private var header: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 4) {
+                ForEach(slides.indices, id: \.self) { i in
+                    Capsule().fill(surface.ink.opacity(i <= index ? 0.94 : 0.19)).frame(height: 3)
                 }
+            }
+            .accessibilityHidden(true)
 
+            HStack(spacing: 9) {
+                Image("poster_car").resizable().interpolation(.none).scaledToFit().frame(width: 25)
+                    .accessibilityHidden(true)
+                Text(verbatim: "TripTrack").font(.inter(15, weight: .black)).tracking(-0.6)
+                Text(verbatim: "\(index + 1) / \(slides.count)")
+                    .font(.inter(13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(surface.muted)
                 Spacer()
-
                 Button {
-                    Haptics.tap()
                     dismiss()
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(activeSurface.ink)
-                        .frame(width: 34, height: 34)
-                        .background(activeSurface.ink.opacity(0.08), in: Circle())
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .padding(.trailing, -10)
+                .accessibilityLabel(AppStrings.close(lang.language))
                 .accessibilityIdentifier("rewind_2026_close")
             }
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
     }
 
     @ViewBuilder
-    private func slideContent(_ kind: SlideKind) -> some View {
-        switch kind {
-        case .cover:
-            Rewind2026CoverSlide(summary: summary)
-        case .numbers:
-            Rewind2026NumbersSlide(summary: summary)
-        case .atlas:
-            Rewind2026AtlasSlide(summary: summary) {
-                showTimelapse2026 = true
-            }
-        case .highlight:
-            Rewind2026HighlightSlide(summary: summary)
-        case .gift:
-            Rewind2026GiftSlide()
-        case .thanks:
-            Rewind2026ThanksSlide(summary: summary)
-        case .plans2027:
-            Rewind2026Plans2027Slide()
-        case .share:
-            Rewind2026ShareSlide(
-                summary: summary,
-                onOpenTipJar: { showTipJar = true },
-                onDone: { dismiss() }
-            )
+    private var page: some View {
+        switch slide {
+        case .cover: Rewind2026CoverSlide(summary: summary)
+        case .numbers: Rewind2026NumbersSlide(summary: summary)
+        case .atlas: Rewind2026AtlasSlide(summary: summary)
+        case .highlight: Rewind2026HighlightSlide(summary: summary)
+        case .vehicle:
+            if let vehicle = summary.topVehicle { Rewind2026VehicleSlide(vehicle: vehicle, summary: summary) }
+        case .gift: Rewind2026GiftSlide()
+        case .community: Rewind2026CommunitySlide()
+        case .plans: Rewind2026Plans2027Slide()
+        case .thanks: Rewind2026ThanksSlide(summary: summary)
         }
     }
 
-    private func goNext() {
-        if currentIndex < slides.count - 1 {
-            Haptics.selection()
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                currentIndex += 1
-                slideProgress = 0
+    private var controls: some View {
+        let last = slide == .thanks
+        let l = lang.language
+        return VStack(spacing: 8) {
+            if (last || slide == .atlas) && summary.tripCount > 0 {
+                Button {
+                    showPoster = true
+                } label: {
+                    Label(AppStrings.rewind2026ShareEyebrow(l), systemImage: "square.and.arrow.up")
+                        .font(.inter(16, weight: .bold))
+                        .foregroundStyle(surface.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("rewind_open_poster")
             }
+            HStack(spacing: 10) {
+                if index > 0 {
+                    roundButton("arrow.left", name: AppStrings.back(l)) { move(to: index - 1) }
+                        .accessibilityIdentifier("rewind_back")
+                }
+                if last {
+                    roundButton("arrow.counterclockwise", name: AppStrings.rewindReplay(l)) { move(to: 0) }
+                        .accessibilityIdentifier("rewind_replay")
+                }
+                Button {
+                    if last { dismiss() } else { move(to: index + 1) }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(buttonTitle)
+                        Image(systemName: last ? "checkmark" : "arrow.right")
+                    }
+                    .font(.inter(17, weight: .bold))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(surface.isDark ? surface.background : Color.white)
+                    .background(surface.isDark ? surface.ink : surface.accent, in: Capsule())
+                }
+                .accessibilityIdentifier(last ? "rewind_2026_done_button" : "rewind_next")
+            }
+        }
+        .buttonStyle(PressableCardStyle())
+        .padding(.horizontal, 22)
+        .padding(.bottom, 16)
+    }
+
+    private var buttonTitle: String {
+        switch slide {
+        case .cover: return AppStrings.rewind2026BannerOpen(lang.language)
+        case .thanks: return AppStrings.rewind2026Close(lang.language)
+        default: return AppStrings.onboardingContinue(lang.language)
         }
     }
 
-    private func goBack() {
-        if currentIndex > 0 {
-            Haptics.selection()
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                currentIndex -= 1
-                slideProgress = 0
-            }
-        } else {
-            slideProgress = 0
+    private func roundButton(_ symbol: String, name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 19, weight: .medium))
+                .frame(width: 52, height: 52)
+                .overlay(Circle().strokeBorder(surface.ink.opacity(0.32)))
+                .contentShape(Circle())
+        }
+        .accessibilityLabel(name)
+    }
+
+    private var swipes: some Gesture {
+        DragGesture(minimumDistance: 24).onEnded { value in
+            let delta = value.translation
+            guard abs(delta.width) > 44, abs(delta.width) > abs(delta.height) * 1.4 else { return }
+            move(to: index + (delta.width < 0 ? 1 : -1))
         }
     }
 
-    private func unlockVeteranBadgeIfNeeded() {
-        guard summary.eligibleForVeteran2026, !didUnlockVeteran else { return }
-        didUnlockVeteran = true
-        _ = BadgeManager.unlock(id: "veteran_2026")
-        Haptics.success()
+    private func move(to destination: Int) {
+        guard slides.indices.contains(destination), index != destination else { return }
+        Haptics.selection()
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.21)) { index = destination }
     }
 }

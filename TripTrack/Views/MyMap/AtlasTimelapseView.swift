@@ -38,6 +38,14 @@ struct AtlasTimelapseView: View {
         self.endCardOverride = endCardLine
     }
 
+    init(timelineTrips: [FogTimelineTrip], appearance: AtlasMapAppearance, captionTag: String, endCardLine: String) {
+        _model = StateObject(wrappedValue: AtlasTimelapseModel(timelineTrips: timelineTrips))
+        initialCameraRect = nil
+        self.appearance = appearance
+        self.captionTag = captionTag
+        endCardOverride = endCardLine
+    }
+
     var body: some View {
         ZStack {
             AtlasTimelapseMapRepresentable(
