@@ -1646,6 +1646,10 @@ final class TripManager: ObservableObject {
         repository.updatePrivacy(for: tripId, isPrivate: isPrivate)
     }
 
+    func updateVisibility(for tripId: UUID, isPrivate: Bool, excludeFromDiscovery: Bool) {
+        repository.updateVisibility(for: tripId, isPrivate: isPrivate, excludeFromDiscovery: excludeFromDiscovery)
+    }
+
     // MARK: - Ручная поездка (0.8.0)
 
     /// Кладёт в базу поездку, собранную `ManualTripBuilder`, и заводит её ровно
@@ -1697,6 +1701,7 @@ final class TripManager: ObservableObject {
         // том порядке (та же причина, что у `startTrip`).
         entity.isTransfer = trip.isTransfer
         entity.isPrivate = trip.isPrivate
+        entity.excludeFromDiscovery = trip.excludeFromDiscovery
         entity.source = trip.source.rawValue
         // Построенная линия — не запись GPS: чистить выбросы, достраивать
         // «дыры» и пересчитывать километры в ней нечего (`ManualTripAftermath`).
@@ -1774,17 +1779,37 @@ final class TripManager: ObservableObject {
     /// back in front of the person who just hid it is the one thing that
     /// screen must not do.
     static func locallyPrivateTripIds(among ids: [UUID]) -> Set<UUID> {
+        locallyHiddenTripIds(among: ids, includeDiscoveryExcluded: false)
+    }
+
+    /// Which of these trips this device holds locally hidden for the given feed:
+    /// - Always includes `isPrivate == YES`
+    /// - For the «Интересное» (discovery) feed (`includeDiscoveryExcluded: true`),
+    ///   also includes `excludeFromDiscovery == YES` so toggling a trip to
+    ///   «Профиль и подписки» hides it from «Интересное» immediately even before
+    ///   the queued sync upload finishes.
+    static func locallyHiddenTripIds(
+        among ids: [UUID],
+        includeDiscoveryExcluded: Bool,
+        in context: NSManagedObjectContext = PersistenceController.shared.container.viewContext
+    ) -> Set<UUID> {
         guard !ids.isEmpty else { return [] }
-        let context = PersistenceController.shared.container.viewContext
         let request: NSFetchRequest<TripEntity> = TripEntity.fetchRequest()
         // `syncStatus`, not an `isDeleted` flag: there isn't one. Deletion here
         // is soft and lives in the sync state, and naming a key the entity does
         // not have does not return nothing — it throws, which is a crash on
         // every launch that reaches the feed.
-        request.predicate = NSPredicate(
-            format: "id IN %@ AND isPrivate == YES AND syncStatus != %d",
-            ids, SyncStatus.pendingDelete.rawValue
-        )
+        if includeDiscoveryExcluded {
+            request.predicate = NSPredicate(
+                format: "id IN %@ AND (isPrivate == YES OR excludeFromDiscovery == YES) AND syncStatus != %d",
+                ids, SyncStatus.pendingDelete.rawValue
+            )
+        } else {
+            request.predicate = NSPredicate(
+                format: "id IN %@ AND isPrivate == YES AND syncStatus != %d",
+                ids, SyncStatus.pendingDelete.rawValue
+            )
+        }
         request.propertiesToFetch = ["id"]
         guard let rows = try? context.fetch(request) else { return [] }
         return Set(rows.compactMap { $0.id })

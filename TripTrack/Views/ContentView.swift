@@ -92,6 +92,7 @@ extension Notification.Name {
 struct PrivacyChangePayload {
     let tripId: UUID
     let isPrivate: Bool
+    var excludeFromDiscovery: Bool? = nil
 }
 
 /// Preference carrying whether the currently-presented leaf view wants the

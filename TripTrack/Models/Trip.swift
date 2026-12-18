@@ -50,6 +50,20 @@ struct Trip: Identifiable, Codable {
     var elevation: Double
     var region: String?
     var isPrivate: Bool
+    /// 0.9.7: публичная поездка видна в профиле, гараже и «Подписках», но не
+    /// участвует в ранжированной витрине «Интересное» (аналог Strava Mute from
+    /// Home Feed). Игнорируется, когда `isPrivate == true`.
+    var excludeFromDiscovery: Bool = false
+
+    /// Три уровня видимости поездки (0.9.7), разложенные на совместимую пару
+    /// флагов `(isPrivate, excludeFromDiscovery)`.
+    var visibility: TripVisibility {
+        get { TripVisibility(isPrivate: isPrivate, excludeFromDiscovery: excludeFromDiscovery) }
+        set {
+            isPrivate = newValue.isPrivate
+            excludeFromDiscovery = newValue.excludeFromDiscovery
+        }
+    }
     /// Поездка, где человек был ПАССАЖИРОМ: такси, автобус, чужая машина.
     ///
     /// Отдельная сущность от «Без транспорта»: то означает «не указал машину»,
@@ -376,6 +390,7 @@ struct Trip: Identifiable, Codable {
          tripDescription: String? = nil,
          fuelUsed: Double = 0, elevation: Double = 0,
          region: String? = nil, isPrivate: Bool = true,
+         excludeFromDiscovery: Bool = false,
          isTransfer: Bool = false, vehicleId: UUID? = nil,
          fuelCurrency: String? = nil,
          previewPolyline: Data? = nil, previewBreaks: [Int]? = nil, earnedBadgeIds: [String] = [],
@@ -405,6 +420,7 @@ struct Trip: Identifiable, Codable {
         self.elevation = elevation
         self.region = region
         self.isPrivate = isPrivate
+        self.excludeFromDiscovery = excludeFromDiscovery
         self.isTransfer = isTransfer
         self.vehicleId = vehicleId
         self.fuelCurrency = fuelCurrency
@@ -426,7 +442,7 @@ struct Trip: Identifiable, Codable {
         case id, startDate, endDate, distance, maxSpeed, averageSpeed, trackPoints
         case storedRecordingBreaks = "recordingBreaks"
         case photos, checkpoints, segments, hiddenParts, title, titleIsCustom, tripDescription
-        case fuelUsed, elevation, region, isPrivate, isTransfer, vehicleId
+        case fuelUsed, elevation, region, isPrivate, excludeFromDiscovery, isTransfer, vehicleId
         case fuelCurrency, previewPolyline, previewBreaks, earnedBadgeIds, xpEarned, companions
         case isOnServer, source, confirmation, roadFillState, energyMode
     }
@@ -452,6 +468,7 @@ struct Trip: Identifiable, Codable {
             elevation: try c.decode(Double.self, forKey: .elevation),
             region: try c.decodeIfPresent(String.self, forKey: .region),
             isPrivate: try c.decode(Bool.self, forKey: .isPrivate),
+            excludeFromDiscovery: try c.decodeIfPresent(Bool.self, forKey: .excludeFromDiscovery) ?? false,
             isTransfer: try c.decodeIfPresent(Bool.self, forKey: .isTransfer) ?? false,
             vehicleId: try c.decodeIfPresent(UUID.self, forKey: .vehicleId),
             fuelCurrency: try c.decodeIfPresent(String.self, forKey: .fuelCurrency),
@@ -565,7 +582,7 @@ enum TripJunkClassifier {
 }
 
 // Manual Equatable: excludes trackPoints (large array kills SwiftUI diffing)
-// and rarely-changing fields (tripDescription, isPrivate, vehicleId, fuelUsed,
+// and rarely-changing fields (tripDescription, vehicleId, fuelUsed,
 // elevation, maxSpeed, averageSpeed) that don't affect feed card rendering.
 // Includes previewPolyline because async backfill updates it.
 extension Trip: Equatable {
@@ -577,7 +594,49 @@ extension Trip: Equatable {
         lhs.endDate == rhs.endDate &&
         lhs.region == rhs.region &&
         lhs.isPrivate == rhs.isPrivate &&
+        lhs.excludeFromDiscovery == rhs.excludeFromDiscovery &&
         lhs.photos.count == rhs.photos.count &&
         lhs.previewPolyline == rhs.previewPolyline
+    }
+}
+
+/// Три уровня видимости поездки (0.9.7), разложенные на обратно совместимую
+/// пару флагов `(isPrivate, excludeFromDiscovery)`:
+/// - `.onlyMe` — только у себя на устройстве (и в облачном бэкапе, если включён)
+/// - `.profileAndFollowers` — публичная в профиле, гараже и «Подписках», но без «Интересного»
+/// - `.profileAndDiscovery` — публичная везде, включая ранжированную ленту «Интересное»
+enum TripVisibility: String, CaseIterable, Equatable, Hashable, Codable {
+    case onlyMe
+    case profileAndFollowers
+    case profileAndDiscovery
+
+    init(isPrivate: Bool, excludeFromDiscovery: Bool) {
+        if isPrivate {
+            self = .onlyMe
+        } else if excludeFromDiscovery {
+            self = .profileAndFollowers
+        } else {
+            self = .profileAndDiscovery
+        }
+    }
+
+    var isPrivate: Bool {
+        self == .onlyMe
+    }
+
+    var excludeFromDiscovery: Bool {
+        self == .profileAndFollowers
+    }
+
+    var isPublic: Bool {
+        !isPrivate
+    }
+
+    var systemImage: String {
+        switch self {
+        case .onlyMe: return "lock.fill"
+        case .profileAndFollowers: return "person.2.fill"
+        case .profileAndDiscovery: return "globe"
+        }
     }
 }

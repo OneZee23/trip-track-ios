@@ -45,6 +45,7 @@ extension Translations {
         table.merge(Translations.hiddenPrivacyPL) { _, new in new }
         table.merge(Translations.hiddenPartsPL) { _, new in new }
         table.merge(Translations.hiddenLocksPL) { _, new in new }
+        table.merge(Translations.smartFeedPL) { _, new in new }
         return table
     }()
 

@@ -16,8 +16,9 @@ struct JourneyPublishSheet: View {
     /// Плечи путешествия, которые публичны уже сейчас — не меняются, но
     /// человеку сказано, что они есть.
     let alreadyPublic: Int
-    let onConfirm: () -> Void
+    let onConfirm: (_ excludeFromDiscovery: Bool) -> Void
 
+    @State private var includeInDiscovery = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.distanceUnit) private var distanceUnit
     @Environment(\.dismiss) private var dismiss
@@ -34,6 +35,7 @@ struct JourneyPublishSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             if !privateLegs.isEmpty {
                 legsList(c, l)
+                discoveryToggle(c, l)
             }
             if alreadyPublic > 0 {
                 Text(AppStrings.journeyPublishAlreadyPublic(l, count: alreadyPublic))
@@ -125,13 +127,36 @@ struct JourneyPublishSheet: View {
         }
     }
 
+    private func discoveryToggle(_ c: AppTheme.Colors, _ l: LanguageManager.Language) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(AppStrings.journeyPublishIncludeDiscovery(l))
+                    .font(.inter(14, weight: .semibold))
+                    .foregroundStyle(c.text)
+                Text(AppStrings.journeyPublishIncludeDiscoveryHint(l))
+                    .font(.inter(12))
+                    .foregroundStyle(c.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: $includeInDiscovery)
+                .labelsHidden()
+                .tint(AppTheme.accent)
+                .accessibilityLabel(AppStrings.journeyPublishIncludeDiscovery(l))
+                .accessibilityIdentifier("journey_publish_discovery_toggle")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(c.cardAlt, in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private func confirmButton(_ l: LanguageManager.Language) -> some View {
         let text = privateLegs.isEmpty
             ? AppStrings.journeyPublishButtonNoLegs(l)
             : AppStrings.journeyPublishButton(l, count: privateLegs.count)
         return Button {
             Haptics.tap()
-            onConfirm()
+            onConfirm(!includeInDiscovery)
             dismiss()
         } label: {
             Text(text)

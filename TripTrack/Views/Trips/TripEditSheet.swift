@@ -18,7 +18,7 @@ struct TripEditSheet: View {
     /// Cars to choose from — the garage, in its own order.
     let vehicles: [Vehicle]
     var onEditHiddenParts: () -> Void = {}
-    let onSave: (_ title: String, _ description: String, _ vehicleId: UUID?, _ isPrivate: Bool, _ isTransfer: Bool) -> Void
+    let onSave: (_ title: String, _ description: String, _ vehicleId: UUID?, _ visibility: TripVisibility, _ isTransfer: Bool) -> Void
 
     /// The server's own limit for a trip note.
     private static let notesLimit = 500
@@ -33,7 +33,7 @@ struct TripEditSheet: View {
     /// Поездка пассажиром. Живёт рядом с `vehicleId`, потому что это две
     /// стороны одного выбора: у трансфера машины нет по определению.
     @State private var isTransfer = false
-    @State private var isPrivate: Bool = true
+    @State private var visibility: TripVisibility = .onlyMe
     @State private var showVehiclePicker = false
     @State private var showAccessPicker = false
 
@@ -138,21 +138,18 @@ struct TripEditSheet: View {
                             showAccessPicker = true
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: isPrivate ? "lock.fill" : "globe")
+                                Image(systemName: visibility.systemImage)
                                     .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(isPrivate ? c.textSecondary : AppTheme.accent)
+                                    .foregroundStyle(visibility == .onlyMe ? c.textSecondary : AppTheme.accent)
                                     .frame(width: 22)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(isPrivate
-                                         ? AppStrings.privacyOnlyMe(lang.language)
-                                         : AppStrings.privacyPublic(lang.language))
+                                    Text(AppStrings.visibilityTitle(visibility, lang.language))
                                         .font(.inter(16, weight: .semibold))
                                         .foregroundStyle(c.text)
-                                    Text(isPrivate
-                                         ? AppStrings.privacyOnlyMeHint(lang.language)
-                                         : AppStrings.privacyPublicHint(lang.language))
+                                    Text(AppStrings.visibilityHint(visibility, lang.language))
                                         .font(.inter(12.5))
                                         .foregroundStyle(c.textTertiary)
+                                        .multilineTextAlignment(.leading)
                                 }
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right")
@@ -233,7 +230,7 @@ struct TripEditSheet: View {
             .environmentObject(lang)
         }
         .sheet(isPresented: $showAccessPicker) {
-            TripAccessPickerSheet(isPrivate: $isPrivate)
+            TripAccessPickerSheet(visibility: $visibility)
                 .environmentObject(lang)
         }
         .onAppear {
@@ -248,7 +245,7 @@ struct TripEditSheet: View {
             notes = trip.tripDescription ?? ""
             vehicleId = trip.vehicleId
             isTransfer = trip.isTransfer
-            isPrivate = trip.isPrivate
+            visibility = trip.visibility
         }
     }
 
@@ -287,7 +284,7 @@ struct TripEditSheet: View {
                         title.trimmingCharacters(in: .whitespacesAndNewlines),
                         notes.trimmingCharacters(in: .whitespacesAndNewlines),
                         vehicleId,
-                        isPrivate,
+                        visibility,
                         isTransfer
                     )
                     dismiss()
@@ -369,20 +366,21 @@ struct TripEditSheet: View {
     }
 }
 
-/// «Доступ» — who can see this trip. Two rows, each saying what it means, and
-/// the choice is staged like every other field: it takes effect on «Готово».
+/// «Доступ» — who can see this trip. Three levels (0.9.7), each saying
+/// honestly what it means, and the choice is staged like every other field.
 struct TripAccessPickerSheet: View {
-    @Binding var isPrivate: Bool
+    @Binding var visibility: TripVisibility
 
     @EnvironmentObject private var lang: LanguageManager
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
-    @State private var contentHeight: CGFloat = 280
+    @State private var contentHeight: CGFloat = 390
 
     var body: some View {
         let c = AppTheme.colors(for: scheme)
+        let lng = lang.language
         VStack(alignment: .leading, spacing: 0) {
-            Text(AppStrings.accessSectionLabel(lang.language))
+            Text(AppStrings.accessSectionLabel(lng))
                 .font(.inter(19, weight: .bold))
                 .foregroundStyle(c.text)
                 .padding(.horizontal, 20)
@@ -390,26 +388,16 @@ struct TripAccessPickerSheet: View {
                 .padding(.bottom, 14)
 
             VStack(spacing: 10) {
-                option(
-                    isPrivateOption: true,
-                    icon: "lock.fill",
-                    title: AppStrings.privacyOnlyMe(lang.language),
-                    hint: AppStrings.privacyOnlyMeHint(lang.language),
-                    c: c
-                )
-                option(
-                    isPrivateOption: false,
-                    icon: "globe",
-                    title: AppStrings.privacyPublic(lang.language),
-                    hint: AppStrings.privacyPublicHint(lang.language),
-                    c: c
-                )
+                option(.onlyMe, id: "access_option_private", c: c, lng: lng)
+                option(.profileAndFollowers, id: "access_option_followers", c: c, lng: lng)
+                option(.profileAndDiscovery, id: "access_option_public", c: c, lng: lng)
             }
             .padding(.horizontal, 16)
 
-            Text(AppStrings.tripEditAPublicTrip(lang.language))
+            Text(AppStrings.privacyProfileAndFollowersFootnote(lng))
                 .font(.inter(12.5))
                 .foregroundStyle(c.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .padding(.bottom, 20)
@@ -425,36 +413,36 @@ struct TripAccessPickerSheet: View {
             contentHeight = h
         }
         .background(c.bg)
-        .presentationDetents([.height(contentHeight + 12)])
+        .presentationDetents([.height(min(contentHeight + 12, UIScreen.main.bounds.height * 0.85))])
         .presentationDragIndicator(.visible)
     }
 
     private func option(
-        isPrivateOption: Bool,
-        icon: String,
-        title: String,
-        hint: String,
-        c: AppTheme.Colors
+        _ value: TripVisibility,
+        id: String,
+        c: AppTheme.Colors,
+        lng: LanguageManager.Language
     ) -> some View {
-        let selected = isPrivate == isPrivateOption
+        let selected = visibility == value
         return Button {
             Haptics.selection()
-            isPrivate = isPrivateOption
+            visibility = value
             dismiss()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon)
+                Image(systemName: value.systemImage)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(isPrivateOption ? c.textSecondary : AppTheme.accent)
+                    .foregroundStyle(value == .onlyMe ? c.textSecondary : AppTheme.accent)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(AppStrings.visibilityTitle(value, lng))
                         .font(.inter(16, weight: .semibold))
                         .foregroundStyle(c.text)
-                    Text(hint)
+                    Text(AppStrings.visibilityHint(value, lng))
                         .font(.inter(12.5))
                         .foregroundStyle(c.textTertiary)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -474,7 +462,7 @@ struct TripAccessPickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier(isPrivateOption ? "access_option_private" : "access_option_public")
+        .accessibilityIdentifier(id)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }

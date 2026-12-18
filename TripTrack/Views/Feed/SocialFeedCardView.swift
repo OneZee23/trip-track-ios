@@ -2,6 +2,30 @@ import SwiftUI
 import CoreLocation
 import OSLog
 
+/// Pure policy helpers for `SocialFeedCardView` — extracted so unit tests
+/// can pin delayed-publish and impression-threshold behavior without UI hosting.
+enum SocialFeedCardDatePolicy {
+    /// 24 hours between when the trip happened and when it entered the feed.
+    static let delayedThresholdSeconds: TimeInterval = 86_400
+
+    static func isDelayedPublish(startDate: Date, effectivePublishDate: Date?) -> Bool {
+        guard let effectivePublishDate else { return false }
+        return effectivePublishDate.timeIntervalSince(startDate) >= delayedThresholdSeconds
+    }
+}
+
+enum FeedImpressionPolicy {
+    /// Card counts as visible when at least 50% of its height intersects the
+    /// feed scroll viewport (`0 ... viewportHeight`).
+    static func isQualifying(frame: CGRect, viewportHeight: CGFloat) -> Bool {
+        guard viewportHeight > 0, frame.height > 0 else { return false }
+        let visibleTop = max(frame.minY, 0)
+        let visibleBottom = min(frame.maxY, viewportHeight)
+        let visibleHeight = max(0, visibleBottom - visibleTop)
+        return visibleHeight >= frame.height * 0.5
+    }
+}
+
 /// Strava-style feed card for social feed items (author's trips).
 /// Visual layout mirrors FeedTripCardView but shows author row instead of vehicle,
 /// plus an action bar with reactions + share.
@@ -11,6 +35,11 @@ struct SocialFeedCardView: View {
     /// report menu and "Reaction" pill, and swaps the author row for a vehicle-style
     /// header that matches the look of trips in the "Мои" tab.
     var isOwn: Bool = false
+    /// When true (the «Интересное» discovery stream), the card records a local
+    /// `.viewed` impression once ≥50% of it stays in the viewport for 1.5s.
+    var tracksImpressions: Bool = false
+    var viewportHeight: CGFloat = 0
+    var scrollCoordinateSpace: String = "feedScroll"
     var onTapCard: (() -> Void)?
     /// Comment bubble — opens the trip scrolled to the discussion. Falls
     /// back to a plain open when the host doesn't wire it.
@@ -42,6 +71,29 @@ struct SocialFeedCardView: View {
     // Report flow paused until moderation UI exists; state intentionally omitted.
     /// «…» popover. Not a `Menu` — see `ActionPopoverList`.
     @State private var showActions = false
+    @State private var isHalfVisible = false
+    @State private var impressionRecorded = false
+
+    private var firstPhotoURL: URL? {
+        trip.firstPhotoThumbnailUrl.flatMap(URL.init(string:))
+    }
+
+    private var isDelayedPublish: Bool {
+        SocialFeedCardDatePolicy.isDelayedPublish(
+            startDate: trip.startDate,
+            effectivePublishDate: trip.effectivePublishDate
+        )
+    }
+
+    private var trimmedDescription: String? {
+        guard let raw = trip.description?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        return raw
+    }
+
+    private var impressionTaskKey: String {
+        "\(trip.id.uuidString)-\(tracksImpressions && isHalfVisible && !impressionRecorded)"
+    }
 
     var body: some View {
         let c = AppTheme.colors(for: scheme)
@@ -55,6 +107,18 @@ struct SocialFeedCardView: View {
 
             // Body is wrapped so we can attach both tap + long-press gestures.
             VStack(alignment: .leading, spacing: 0) {
+                if isDelayedPublish {
+                    Text(delayedTripMetaText(lng: lng))
+                        .font(.inter(10.5, weight: .bold))
+                        .tracking(0.45)
+                        .textCase(.uppercase)
+                        .foregroundStyle(c.textTertiary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 13)
+                        .padding(.bottom, 4)
+                        .accessibilityIdentifier("feed_card_delayed_meta")
+                }
+
                 if let title = TripAutoTitle.localized(
                     trip.title, startDate: trip.startDate, language: lang.language
                 ), !title.isEmpty {
@@ -64,7 +128,19 @@ struct SocialFeedCardView: View {
                         .foregroundStyle(c.text)
                         .lineLimit(2)
                         .padding(.horizontal, 13)
+                        .padding(.bottom, trimmedDescription == nil ? 10 : 6)
+                }
+
+                if let desc = trimmedDescription {
+                    Text(desc)
+                        .font(.inter(13.5))
+                        .lineSpacing(3)
+                        .foregroundStyle(c.textSecondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 13)
                         .padding(.bottom, 10)
+                        .accessibilityIdentifier("feed_card_description")
                 }
 
                 mapSection(c)
@@ -102,6 +178,22 @@ struct SocialFeedCardView: View {
         .surfaceCard(cornerRadius: 16)
         .accessibilityIdentifier("social_trip_card")
         .onAppear { logMapDiagnostics() }
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard tracksImpressions else { return false }
+            let frame = proxy.frame(in: .named(scrollCoordinateSpace))
+            return FeedImpressionPolicy.isQualifying(frame: frame, viewportHeight: viewportHeight)
+        } action: { qualifying in
+            if qualifying != isHalfVisible {
+                isHalfVisible = qualifying
+            }
+        }
+        .task(id: impressionTaskKey) {
+            guard tracksImpressions, isHalfVisible, !impressionRecorded else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, tracksImpressions, isHalfVisible, !impressionRecorded else { return }
+            impressionRecorded = true
+            FeedSeenTracker.shared.record(tripId: trip.id, state: .viewed)
+        }
     }
 
     // MARK: - Diagnostics
@@ -227,7 +319,7 @@ struct SocialFeedCardView: View {
             // lands on the card body (→ trip detail) on wider devices.
             .accessibilityIdentifier("feed_card_author")
 
-            if trip.photoCount > 0 {
+            if trip.photoCount > 0, firstPhotoURL == nil {
                 HStack(spacing: 4) {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 11))
@@ -318,6 +410,33 @@ struct SocialFeedCardView: View {
 
     @ViewBuilder
     private func mapSection(_ c: AppTheme.Colors) -> some View {
+        if let thumbURL = firstPhotoURL {
+            HStack(spacing: 4) {
+                mapCanvas(c)
+                    .frame(maxWidth: .infinity)
+                FeedPhotoThumbnailView(
+                    url: thumbURL,
+                    extraCount: max(0, trip.photoCount - 1)
+                )
+                .frame(width: 118, height: 178)
+            }
+            .frame(height: 178)
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .accessibilityIdentifier("feed_card_media_split")
+        } else {
+            mapCanvas(c)
+                .frame(height: 178)
+                .frame(maxWidth: .infinity)
+                // Figma: the canvas is full-card-width with 12pt rounded
+                // corners (measured off the FeedCard render), not a hard
+                // rectangle.
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    @ViewBuilder
+    private func mapCanvas(_ c: AppTheme.Colors) -> some View {
         // Real street-map snapshot with the route on top — the release-app
         // look, restored by explicit user decision (2026-08-06): «надо
         // сделать так, как было до этого… мне реально надо показывать
@@ -328,11 +447,6 @@ struct SocialFeedCardView: View {
         if coords.count > 1 {
             MapSnapshotPreview(coordinates: coords, tripId: trip.id, breaks: trip.previewBreaks ?? [], height: 178)
                 .frame(height: 178)
-                .frame(maxWidth: .infinity)
-                // Figma: the canvas is full-card-width with 12pt rounded
-                // corners (measured off the FeedCard render), not a hard
-                // rectangle.
-                .clipShape(RoundedRectangle(cornerRadius: 12))
         } else if trip.previewBreaks != nil && trip.previewPolyline == nil && trip.distance > 0 {
             ZStack {
                 Rectangle().fill(c.cardAlt)
@@ -341,8 +455,6 @@ struct SocialFeedCardView: View {
                     .foregroundStyle(c.textSecondary)
             }
             .frame(height: 178)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         } else {
             // A trip whose preview polyline is missing (or decodes to a single
             // point) used to drop the ENTIRE 178pt band, so the card silently
@@ -359,8 +471,6 @@ struct SocialFeedCardView: View {
                     .foregroundStyle(c.textTertiary)
             }
             .frame(height: 178)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -629,7 +739,18 @@ struct SocialFeedCardView: View {
     }
 
     private func dateRegionText(lng: LanguageManager.Language) -> String {
+        if isDelayedPublish, let published = trip.effectivePublishDate {
+            return RelativeTripDate.string(from: published, language: lng)
+        }
         var result = RelativeTripDate.string(from: trip.startDate, language: lng)
+        if let r = RegionDisplay.localized(trip.region, language: lng), !r.isEmpty {
+            result += " · \(r)"
+        }
+        return result
+    }
+
+    private func delayedTripMetaText(lng: LanguageManager.Language) -> String {
+        var result = ProfileDateFormat.dayMonth(trip.startDate, lang: lng)
         if let r = RegionDisplay.localized(trip.region, language: lng), !r.isEmpty {
             result += " · \(r)"
         }
@@ -637,3 +758,68 @@ struct SocialFeedCardView: View {
     }
 }
 
+/// First-photo preview pane for `SocialFeedCardView`. Uses `VehicleImageCache`
+/// whose cache key strips signed R2 query parameters (`url.path`), so rotating
+/// presigned URLs across feed refreshes hit memory/disk cache without flicker.
+private struct FeedPhotoThumbnailView: View {
+    let url: URL
+    let extraCount: Int
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var image: UIImage?
+
+    private static let maxDecodeSize: CGFloat = 400
+
+    init(url: URL, extraCount: Int) {
+        self.url = url
+        self.extraCount = extraCount
+        let cached = VehicleImageCache.cached(VehicleImageCache.remoteKey(url, Self.maxDecodeSize))
+        _image = State(initialValue: cached)
+    }
+
+    var body: some View {
+        let c = AppTheme.colors(for: scheme)
+        ZStack {
+            Rectangle().fill(c.cardAlt)
+            if let image {
+                Color.clear
+                    .overlay {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
+            } else {
+                Image(systemName: "photo")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(c.textTertiary)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if extraCount > 0 {
+                Text("+\(extraCount)")
+                    .font(.inter(12, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.62), in: Capsule())
+                    .padding(8)
+                    .accessibilityIdentifier("feed_card_photo_extra_badge")
+            }
+        }
+        .task(id: url.absoluteString) {
+            let key = VehicleImageCache.remoteKey(url, Self.maxDecodeSize)
+            if let hit = VehicleImageCache.cached(key) {
+                image = hit
+                return
+            }
+            // Clear any image from a previous photo path before fetching so a
+            // failed load of a replacement photo never leaves a deleted photo
+            // visible on the card.
+            image = nil
+            let loaded = await VehicleImageCache.remote(url, maxSize: Self.maxDecodeSize)
+            guard !Task.isCancelled else { return }
+            image = loaded
+        }
+    }
+}

@@ -2,6 +2,30 @@ import SwiftUI
 import MapKit
 import PhotosUI
 
+/// Adaptive finish-screen prompt mode (0.9.7): routine commutes stay calm in
+/// the personal journal unless the driver opts in; notable drives invite a
+/// short note and offer 3-way visibility.
+enum TripFinishPromptMode: Equatable {
+    case routine
+    case event
+
+    static func classify(
+        distanceMeters: Double,
+        timesDriven: Int?,
+        photoCount: Int,
+        discoveryCount: Int,
+        isNewRegion: Bool
+    ) -> TripFinishPromptMode {
+        if (timesDriven ?? 0) >= 3 {
+            return .routine
+        }
+        if distanceMeters < 10_000, photoCount == 0, discoveryCount == 0, !isNewRegion {
+            return .routine
+        }
+        return .event
+    }
+}
+
 struct TripCompleteSummaryView: View {
     let trip: Trip
     var completionData: TripCompletionData?
@@ -45,15 +69,29 @@ struct TripCompleteSummaryView: View {
     /// screen accepted photos and attached none of them.
     @State private var savedPhotoIds: [PhotosPickerItem: UUID] = [:]
     @State private var isSavingPhotos = false
-    /// Figma 147:1251: OFF by default — trips stay private until the user
+    /// 0.9.7: stays `.onlyMe` by default — trips remain private until the user
     /// opts in. Applied on «Готово».
-    @State private var publishToFeed = false
+    @ObservedObject private var auth = AuthService.shared
+    @State private var selectedVisibility: TripVisibility = .onlyMe
+    @State private var showAccessPicker = false
+    @State private var showHiddenQuestionForPublish = false
+    @State private var showSignInPrompt = false
     /// Inline description (canon: «Финиш = всё в одном экране»). Lands in
     /// `trip.notes`, so it is the same text the detail screen and the feed show.
     @State private var tripNotes: String = ""
     /// What the editor is typing into until it is saved. See the sheet below.
     @State private var notesDraft: String = ""
     @State private var showNotesEditor = false
+
+    private var promptMode: TripFinishPromptMode {
+        TripFinishPromptMode.classify(
+            distanceMeters: trip.distance,
+            timesDriven: completionData?.roadCard?.timesDriven,
+            photoCount: trip.photos.count + savedPhotoIds.count,
+            discoveryCount: completionData?.discoveries?.count ?? 0,
+            isNewRegion: !(completionData?.discoveries?.newRegionIds.isEmpty ?? true)
+        )
+    }
 
     // MARK: - «Сказать спасибо» (0.8.4)
 
@@ -241,10 +279,56 @@ struct TripCompleteSummaryView: View {
             }
         }
         .onAppear { tripNotes = trip.tripDescription ?? "" }
+        .sheet(isPresented: $showAccessPicker) {
+            TripAccessPickerSheet(visibility: $selectedVisibility)
+                .environmentObject(lang)
+        }
+        .sheet(isPresented: $showHiddenQuestionForPublish) {
+            HiddenEdgesQuestionSheet(onboarding: false) { metres in
+                var settings = PrivacySettings.load()
+                settings.edgeMetres = metres
+                settings.save()
+                UserDefaults.standard.set(true, forKey: "privacy.edgeQuestionAnswered")
+                UserDefaults.standard.set(false, forKey: "privacy.edgeQuestionPendingOnPublish")
+                showHiddenQuestionForPublish = false
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 260_000_000)
+                    showAccessPicker = true
+                }
+            }
+            .environmentObject(lang)
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSignInPrompt) {
+            SignInPromptSheet(action: .publish, onAuthenticated: {
+                showSignInPrompt = false
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 260_000_000)
+                    requestAccessPicker()
+                }
+            })
+            .environmentObject(lang)
+        }
         .sheet(isPresented: $showTipJar) {
             TipJarSheet().environmentObject(lang)
         }
         .onAppear(perform: decideTipCard)
+    }
+
+    private func requestAccessPicker() {
+        guard auth.isSignedIn else {
+            showSignInPrompt = true
+            return
+        }
+        if HiddenEdgesQuestionPolicy.shouldAskBeforePublish(
+            pending: UserDefaults.standard.bool(forKey: "privacy.edgeQuestionPendingOnPublish"),
+            answered: UserDefaults.standard.bool(forKey: "privacy.edgeQuestionAnswered")
+        ) {
+            showHiddenQuestionForPublish = true
+            return
+        }
+        showAccessPicker = true
     }
 
     /// Фото + Готово, pinned to the bottom of the sheet.
@@ -307,11 +391,19 @@ struct TripCompleteSummaryView: View {
     /// галочкой публикации обязано пережить этот уход — иначе выход через
     /// печать молча съедал бы работу.
     private func commitEdits() {
-        if publishToFeed {
-            mapVM.tripManager.updatePrivacy(for: trip.id, isPrivate: false)
+        if auth.isSignedIn, selectedVisibility != .onlyMe {
+            mapVM.tripManager.updateVisibility(
+                for: trip.id,
+                isPrivate: false,
+                excludeFromDiscovery: selectedVisibility.excludeFromDiscovery
+            )
             NotificationCenter.default.post(
                 name: .tripPrivacyChanged,
-                object: PrivacyChangePayload(tripId: trip.id, isPrivate: false)
+                object: PrivacyChangePayload(
+                    tripId: trip.id,
+                    isPrivate: false,
+                    excludeFromDiscovery: selectedVisibility.excludeFromDiscovery
+                )
             )
         }
         let saved = tripNotes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -361,7 +453,10 @@ struct TripCompleteSummaryView: View {
     /// Inline «Добавить описание…» → the same editor the trip detail uses.
     /// Clamped to two lines here so a long note cannot push the card apart.
     private func descriptionCard(_ c: AppTheme.Colors) -> some View {
-        Button {
+        let placeholder = promptMode == .event
+            ? AppStrings.summaryEventNudgeTitle(lang.language)
+            : AppStrings.describeTripPlaceholder(lang.language)
+        return Button {
             Haptics.tap()
             notesDraft = tripNotes
             showNotesEditor = true
@@ -372,9 +467,7 @@ struct TripCompleteSummaryView: View {
                     .foregroundStyle(AppTheme.accent)
                     .frame(width: 38, height: 38)
                     .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                Text(tripNotes.isEmpty
-                     ? AppStrings.describeTripPlaceholder(lang.language)
-                     : tripNotes)
+                Text(tripNotes.isEmpty ? placeholder : tripNotes)
                     .font(.inter(14, weight: tripNotes.isEmpty ? .medium : .regular))
                     .foregroundStyle(tripNotes.isEmpty ? c.textTertiary : c.text)
                     .lineLimit(2)
@@ -454,49 +547,107 @@ struct TripCompleteSummaryView: View {
         .init(color: AppTheme.accent, column: 0.93, speed: 0.38, phase: 0.90, spin: -1.0, sway: 0.5),
     ]
 
-    /// «Опубликовать в ленту» + subtitle + privacy footnote + toggle.
+    /// Adaptive visibility card (0.9.7):
+    /// - Routine commute (`selectedVisibility == .onlyMe`): calm «Сохранено в
+    ///   дневник» confirmation with a quiet «Поделиться» button.
+    /// - Event drive (or once the user opts into sharing): 3-way visibility
+    ///   selector opening `TripAccessPickerSheet`.
+    @ViewBuilder
     private func publishRow(_ c: AppTheme.Colors) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(AppTheme.accent.opacity(0.08))
-                    .frame(width: 38, height: 38)
-                Image(systemName: "globe")
-                    .font(.system(size: 18))
-                    .foregroundStyle(AppTheme.accent)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(AppStrings.publishToFeed(lang.language))
-                    .font(.inter(14, weight: .bold))
-                    .foregroundStyle(c.text)
-                // One line, and it says what each position of the switch does.
-                // The old pair — «Поездка появится в общей ленте» over
-                // «Поездки приватны, пока Вы не опубликуете их сами» — spent
-                // three lines restating the title and never mentioned «выкл».
-                Text(AppStrings.publishToggleHint(lang.language))
-                    .font(.inter(11))
-                    .foregroundStyle(c.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                // Figma 480:137. This card is the app's only place where a
-                // trip is handed to the public, and it had stopped saying the
-                // rule the consent rests on — that nothing leaves the phone
-                // unless you send it. The hint above says what the switch
-                // does; this says what happens when you never touch it.
-                Text(AppStrings.publishFootnote(lang.language))
-                    .font(.inter(11))
-                    .foregroundStyle(c.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Toggle("", isOn: $publishToFeed)
-                .labelsHidden()
-                .tint(AppTheme.accent)
-                .accessibilityLabel(AppStrings.publishToFeed(lang.language))
+        let lng = lang.language
+        if promptMode == .routine, selectedVisibility == .onlyMe {
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(c.cardAlt)
+                        .frame(width: 38, height: 38)
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(c.textSecondary)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(AppStrings.summaryRoutineSavedTitle(lng))
+                        .font(.inter(14, weight: .bold))
+                        .foregroundStyle(c.text)
+                    Text(AppStrings.summaryRoutineSavedHint(lng))
+                        .font(.inter(11.5))
+                        .foregroundStyle(c.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    Haptics.tap()
+                    requestAccessPicker()
+                } label: {
+                    Text(AppStrings.summaryShareAction(lng))
+                        .font(.inter(13, weight: .bold))
+                        .foregroundStyle(AppTheme.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(AppTheme.accent.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("publish_toggle")
+            }
+            .padding(16)
+            .background(.white, in: RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.03), radius: 2, y: 1)
+        } else {
+            Button {
+                Haptics.tap()
+                requestAccessPicker()
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(selectedVisibility == .onlyMe ? c.cardAlt : AppTheme.accent.opacity(0.08))
+                            .frame(width: 38, height: 38)
+                        Image(systemName: selectedVisibility.systemImage)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(selectedVisibility == .onlyMe ? c.textSecondary : AppTheme.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(AppStrings.summaryVisibilityLabel(lng))
+                            .font(.inter(10.5, weight: .bold))
+                            .textCase(.uppercase)
+                            .tracking(0.4)
+                            .foregroundStyle(c.textTertiary)
+                        Text(AppStrings.visibilityTitle(selectedVisibility, lng))
+                            .font(.inter(14, weight: .bold))
+                            .foregroundStyle(c.text)
+                        Text(AppStrings.visibilityHint(selectedVisibility, lng))
+                            .font(.inter(11.5))
+                            .foregroundStyle(c.textTertiary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if selectedVisibility == .onlyMe {
+                            Text(AppStrings.publishFootnote(lng))
+                                .font(.inter(11))
+                                .foregroundStyle(c.textTertiary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if selectedVisibility == .profileAndFollowers {
+                            Text(AppStrings.privacyProfileAndFollowersFootnote(lng))
+                                .font(.inter(11))
+                                .foregroundStyle(c.textTertiary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(c.textTertiary)
+                        .padding(.top, 12)
+                }
+                .padding(16)
+                .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                .shadow(color: .black.opacity(0.03), radius: 2, y: 1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("publish_toggle")
         }
-        .padding(16)
-        .background(.white, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.03), radius: 2, y: 1)
     }
 
     // MARK: - Герой и момент открытия (0.7.0)

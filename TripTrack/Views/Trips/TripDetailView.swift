@@ -212,6 +212,9 @@ struct TripDetailView: View {
     /// alert. The user consciously acknowledges the visibility change and
     /// can attach an optional description in the same step.
     @State private var showPublishSheet = false
+    /// Staged discovery-exclusion flag carried from `TripEditSheet` (or
+    /// defaulted to `false` on direct «Опубликовать») into `PublishTripSheet`.
+    @State private var pendingPublishExcludeFromDiscovery = false
     @State private var debugPublishTrip: Trip?
     @State private var showHiddenQuestionForPublish = false
     /// Drives the «Публикуется…» / publish-error toast overlay after the
@@ -1418,7 +1421,9 @@ struct TripDetailView: View {
             PublishTripSheet(
                 language: lang.language,
                 message: publishConfirmMessage,
+                cloudSyncOff: !settings.cloudSyncEnabled,
                 descriptionText: trip?.tripDescription ?? "",
+                excludeFromDiscovery: pendingPublishExcludeFromDiscovery,
                 trip: debugPublishTrip ?? trip,
                 onEditHidden: {
                     showPublishSheet = false
@@ -1434,7 +1439,9 @@ struct TripDetailView: View {
                     CoreDataTripRepository(persistenceController: .shared).updateHiddenParts(for: trip.id, parts: parts)
                     reloadAfterHiddenPartsEdit(tripId: trip.id)
                 },
-                onPublish: { desc in handlePublishConfirm(descriptionText: desc) }
+                onPublish: { desc, exclude in
+                    handlePublishConfirm(descriptionText: desc, excludeFromDiscovery: exclude)
+                }
             )
             .presentationDragIndicator(.visible)
         }
@@ -1524,19 +1531,40 @@ struct TripDetailView: View {
                             showHiddenPartsEditor = true
                         }
                     },
-                    onSave: { newTitle, newNotes, newVehicleId, newIsPrivate, newIsTransfer in
+                    onSave: { newTitle, newNotes, newVehicleId, newVisibility, newIsTransfer in
                         let saved = applyEdits(
                             title: newTitle, notes: newNotes,
                             vehicleId: newVehicleId, isTransfer: newIsTransfer, to: t
                         )
                         // Access last, and only once the text is safely written:
                         // publishing and hiding both raise a confirmation, and
-                        // this screen owns them. Asking BEFORE saving is what
-                        // used to throw away everything the user had typed.
-                        guard saved, newIsPrivate != t.isPrivate else { return }
+                        // this screen owns them. Flipping between the two
+                        // public levels (profileAndDiscovery ↔ profileAndFollowers)
+                        // is non-destructive and applies synchronously on the same
+                        // tick so SyncQueue never pushes the edited text with the
+                        // previous discovery visibility.
+                        guard saved, newVisibility != t.visibility else { return }
+                        if newVisibility != .onlyMe && !t.isPrivate {
+                            if auth.isSignedIn || !t.isOnServer {
+                                applyVisibilityChange(
+                                    isPrivate: false,
+                                    excludeFromDiscovery: newVisibility.excludeFromDiscovery
+                                )
+                            } else {
+                                Task { @MainActor in
+                                    try? await Task.sleep(nanoseconds: 260_000_000)
+                                    signInPrompt = .publish
+                                }
+                            }
+                            return
+                        }
                         Task { @MainActor in
                             try? await Task.sleep(nanoseconds: 260_000_000)
-                            if newIsPrivate { requestUnpublish() } else { requestPublish() }
+                            if newVisibility == .onlyMe {
+                                requestUnpublish()
+                            } else {
+                                requestPublish(excludeFromDiscovery: newVisibility.excludeFromDiscovery)
+                            }
                         }
                     }
                 )
@@ -3055,13 +3083,11 @@ isOwn
     /// «…» and in the edit sheet. A chip that silently flipped either way was
     /// the most dangerous control on the screen and looked like a label.
     private func privacyChip(trip: Trip, c: AppTheme.Colors) -> some View {
-        let isPrivate = trip.isPrivate
+        let visibility = trip.visibility
         return DetailChipSurface {
-            Image(systemName: isPrivate ? "lock.fill" : "globe")
+            Image(systemName: visibility.systemImage)
                 .font(.system(size: 10, weight: .semibold))
-            Text(isPrivate
-                 ? AppStrings.privacyOnlyMe(lang.language)
-                 : AppStrings.privacyPublic(lang.language))
+            Text(AppStrings.visibilityTitle(visibility, lang.language))
         }
     }
 
@@ -3370,7 +3396,7 @@ isOwn
         let payload = wasMine ? (previous ?? tapped) : tapped
         myReaction = wasMine ? nil : tapped
         Task {
-            await socialFeed.toggleReaction(for: tripId, emoji: payload)
+            await socialFeed.toggleReaction(for: tripId, emoji: payload, currentReactionHint: previous)
             await loadReactions()
             // The reload is the source of truth; if it could not reach the
             // server, put the optimistic guess back rather than leaving the
@@ -3455,11 +3481,12 @@ isOwn
         }
     }
 
-    private func requestPublish() {
+    private func requestPublish(excludeFromDiscovery: Bool = false) {
         guard auth.isSignedIn else {
             signInPrompt = .publish
             return
         }
+        pendingPublishExcludeFromDiscovery = excludeFromDiscovery
         if HiddenEdgesQuestionPolicy.shouldAskBeforePublish(
             pending: UserDefaults.standard.bool(forKey: "privacy.edgeQuestionPendingOnPublish"),
             answered: UserDefaults.standard.bool(forKey: "privacy.edgeQuestionAnswered")) {
@@ -3718,9 +3745,9 @@ isOwn
     // MARK: - Publish flow
 
     /// Commit point of the publish sheet: optional description first (via
-    /// the same validated notes path as the editor), then the privacy flip,
+    /// the same validated notes path as the editor), then the visibility flip,
     /// then the SyncQueue watch that drives the «Публикуется…» toast.
-    private func handlePublishConfirm(descriptionText: String) {
+    private func handlePublishConfirm(descriptionText: String, excludeFromDiscovery: Bool = false) {
         let trimmed = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
         var descriptionRejected = false
         if trimmed != (trip?.tripDescription ?? "") {
@@ -3740,17 +3767,39 @@ isOwn
         }
         // The toast slot is single — a first-publish congratulation must not
         // replace the "your description was dropped" error.
-        applyPrivacyChange(isPrivate: false, suppressSuccessToast: descriptionRejected)
+        applyVisibilityChange(
+            isPrivate: false,
+            excludeFromDiscovery: excludeFromDiscovery,
+            suppressSuccessToast: descriptionRejected
+        )
         publishWatchActive = true
     }
 
-    /// Performs the actual privacy mutation + side effects. Extracted from
-    /// the privacy chip and the publish nudge so both code paths share
-    /// the same notification + first-publish toast behavior, and so the
-    /// publish-confirmation flow has a single commit point.
     private func applyPrivacyChange(isPrivate newValue: Bool, suppressSuccessToast: Bool = false) {
+        applyVisibilityChange(
+            isPrivate: newValue,
+            excludeFromDiscovery: trip?.excludeFromDiscovery ?? false,
+            suppressSuccessToast: suppressSuccessToast
+        )
+    }
+
+    /// Performs the actual visibility mutation + side effects. Extracted from
+    /// the privacy chip, edit sheet and publish nudge so all paths share the
+    /// same notification + first-publish toast behavior, and flipping
+    /// `excludeFromDiscovery` on an already-public trip never triggers an
+    /// unpublish or spurious first-publish toast.
+    private func applyVisibilityChange(
+        isPrivate newValue: Bool,
+        excludeFromDiscovery: Bool,
+        suppressSuccessToast: Bool = false
+    ) {
         let lng = lang.language
-        mapVM.tripManager.updatePrivacy(for: tripId, isPrivate: newValue)
+        let wasPrivate = trip?.isPrivate ?? true
+        mapVM.tripManager.updateVisibility(
+            for: tripId,
+            isPrivate: newValue,
+            excludeFromDiscovery: excludeFromDiscovery
+        )
         // Re-read from the database only if that is where this trip came from.
         // A trip opened from the feed has no local row, so the fetch returns
         // nil — and assigning that blanked the whole screen the moment its
@@ -3759,21 +3808,24 @@ isOwn
             replaceTrip(with: local)
         } else {
             self.trip?.isPrivate = newValue
+            self.trip?.excludeFromDiscovery = excludeFromDiscovery
         }
         NotificationCenter.default.post(
             name: .tripPrivacyChanged,
-            object: PrivacyChangePayload(tripId: tripId, isPrivate: newValue)
+            object: PrivacyChangePayload(
+                tripId: tripId,
+                isPrivate: newValue,
+                excludeFromDiscovery: excludeFromDiscovery
+            )
         )
-        // The screen you are standing on catches up by itself.
-        //
-        // Flipping privacy is only half local: the trip has to reach (or leave)
-        // the server before the sections that live there — reactions, the
-        // discussion, companions — can say anything different. Until now the
-        // detail simply kept showing its old state, so the only way to see the
-        // result was to leave, find the trip in the feed and come back.
-        watchPrivacyFlip(expectingOnServer: newValue == false)
+        // The screen you are standing on catches up by itself when private↔public
+        // flips (reactions/discussion/companions appear or hide). A public↔public
+        // discovery toggle keeps the trip on the server.
+        if wasPrivate != newValue {
+            watchPrivacyFlip(expectingOnServer: newValue == false)
+        }
 
-        let wentPublic = newValue == false
+        let wentPublic = wasPrivate && newValue == false
         let firstPublishKey = "com.triptrack.firstPublishToastShown"
         if wentPublic && !suppressSuccessToast && !UserDefaults.standard.bool(forKey: firstPublishKey) {
             UserDefaults.standard.set(true, forKey: firstPublishKey)

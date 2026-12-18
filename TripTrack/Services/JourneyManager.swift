@@ -108,13 +108,27 @@ final class JourneyManager: ObservableObject {
     }
 
     /// Публикация открывает плечи (правило владельца): каждое приватное плечо
-    /// проходит через СВОЙ `updatePrivacy` — он же ставит поездку и снимки в
+    /// проходит через СВОЙ `updateVisibility` — он же ставит поездку и снимки в
     /// очередь синка, — и только потом путешествие становится публичным. Не
     /// наоборот: публичное путешествие без плеч на сервере — пустая карточка.
-    func publish(id: UUID, tripManager: TripManager) throws {
+    /// Уже публичные плечи не трогаются и сохраняют свой `excludeFromDiscovery`.
+    func publish(
+        id: UUID,
+        tripManager: TripManager,
+        excludeFromDiscovery: Bool = false,
+        confirmedPrivateLegIds: Set<UUID>? = nil
+    ) throws {
         guard var journey = journeys.first(where: { $0.id == id }) else { throw JourneyError.notFound }
-        for leg in privateLegs(in: journey) {
-            tripManager.updatePrivacy(for: leg.id, isPrivate: false)
+        let legsToPublish = privateLegs(in: journey).filter { leg in
+            guard let confirmedPrivateLegIds else { return true }
+            return confirmedPrivateLegIds.contains(leg.id)
+        }
+        for leg in legsToPublish {
+            tripManager.updateVisibility(
+                for: leg.id,
+                isPrivate: false,
+                excludeFromDiscovery: excludeFromDiscovery
+            )
         }
         journey.isPrivate = false
         journey.lastModifiedAt = Date()

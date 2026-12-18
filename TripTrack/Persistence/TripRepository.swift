@@ -46,6 +46,7 @@ protocol TripRepository {
     func updateTitle(for tripId: UUID, title: String)
     func updateNotes(for tripId: UUID, notes: String)
     func updatePrivacy(for tripId: UUID, isPrivate: Bool)
+    func updateVisibility(for tripId: UUID, isPrivate: Bool, excludeFromDiscovery: Bool)
     func updateHiddenParts(for tripId: UUID, parts: TripHiddenParts?)
     /// Пометить поездку трансфером (человек ехал пассажиром) или снять метку.
     func updateTransfer(for tripId: UUID, isTransfer: Bool)
@@ -645,13 +646,20 @@ final class CoreDataTripRepository: TripRepository {
 
     func updatePrivacy(for tripId: UUID, isPrivate: Bool) {
         guard let entity = fetchEntity(id: tripId) else { return }
+        updateVisibility(for: tripId, isPrivate: isPrivate, excludeFromDiscovery: entity.excludeFromDiscovery)
+    }
+
+    func updateVisibility(for tripId: UUID, isPrivate: Bool, excludeFromDiscovery: Bool) {
+        guard let entity = fetchEntity(id: tripId) else { return }
         let wasSynced = entity.serverCreatedAt != nil
+        let wasPrivate = entity.isPrivate
         let cloudOn = SettingsManager.shared.cloudSyncEnabled
 
         // Privacy-first split:
-        //   * Going public → upload (or update if already on server). Photos
-        //     of a freshly-public trip get enqueued so the social card has
-        //     visuals immediately, not after the next /trips/upsert.
+        //   * Going public (or staying public while toggling excludeFromDiscovery)
+        //     → upload (or update if already on server). Photos are enqueued when
+        //     transitioning from private to public (or first upload) so the social
+        //     card has visuals immediately. Staying public NEVER enqueues .unpublish!
         //   * Going private + already on server + Cloud Sync OFF → unpublish
         //     (server-delete, local stays). The user wants ZERO trace.
         //   * Going private + Cloud Sync ON → just an update (server keeps
@@ -663,7 +671,7 @@ final class CoreDataTripRepository: TripRepository {
         if !isPrivate {
             pendingOp = wasSynced ? .update : .upload
             syncStatus = .pendingUpload
-            enqueuePhotos = true
+            enqueuePhotos = wasPrivate || !wasSynced
         } else if wasSynced && !cloudOn {
             // .pendingUpload (rather than .synced) so a concurrent /sync/pull
             // can't overwrite our `isPrivate=true` flip via the skip-guard
@@ -684,6 +692,7 @@ final class CoreDataTripRepository: TripRepository {
         }
 
         entity.isPrivate = isPrivate
+        entity.excludeFromDiscovery = isPrivate ? false : excludeFromDiscovery
         entity.lastModifiedAt = Date()
         entity.syncStatus = syncStatus.rawValue
         persistenceController.save()
@@ -1386,6 +1395,7 @@ final class CoreDataTripRepository: TripRepository {
             tripDescription: entity.tripDescription,
             fuelUsed: entity.fuelUsed, elevation: entity.elevation,
             region: entity.region, isPrivate: entity.isPrivate,
+            excludeFromDiscovery: entity.excludeFromDiscovery,
             isTransfer: entity.isTransfer,
             vehicleId: entity.vehicleId, fuelCurrency: entity.fuelCurrency,
             previewPolyline: entity.previewPolyline, previewBreaks: previewBreaks,
@@ -1526,7 +1536,13 @@ final class CoreDataTripRepository: TripRepository {
             entity.elevation = p.elevation
         }
         entity.region = p.region
+        let localExcludeDiffersFromRemote = hasLocalEdits
+            && !p.isPrivate
+            && entity.excludeFromDiscovery != (p.excludeFromDiscovery ?? false)
         entity.isPrivate = p.isPrivate
+        if !hasLocalEdits, let remoteExclude = p.excludeFromDiscovery {
+            entity.excludeFromDiscovery = remoteExclude
+        }
         entity.vehicleId = p.vehicleId
         // ТОЛЬКО когда сервер прислал ключ. `?? false` читал отсутствие поля
         // как явное «не трансфер», и пул со старого бэкенда молча откатывал
@@ -1574,7 +1590,12 @@ final class CoreDataTripRepository: TripRepository {
         entity.badgesJSON = p.badgesJson
         entity.xpEarned = Int32(p.xpEarned ?? 0)
         entity.conflictVersion = Int32(p.conflictVersion)
-        entity.lastModifiedAt = p.lastModifiedAt
+        if localExcludeDiffersFromRemote {
+            let localMod = entity.lastModifiedAt ?? Date()
+            entity.lastModifiedAt = max(localMod, p.lastModifiedAt.addingTimeInterval(1))
+        } else {
+            entity.lastModifiedAt = p.lastModifiedAt
+        }
         // "This local row mirrors a server row" — the fact the tombstone guard
         // in `PullApplier` reads. Set once and never overwritten: an older
         // server omits the field, and `markUnpublished` clears it on purpose,
@@ -1582,7 +1603,9 @@ final class CoreDataTripRepository: TripRepository {
         if entity.serverCreatedAt == nil {
             entity.serverCreatedAt = p.serverCreatedAt ?? p.lastModifiedAt
         }
-        entity.syncStatus = SyncStatus.synced.rawValue
+        entity.syncStatus = localExcludeDiffersFromRemote
+            ? SyncStatus.pendingUpload.rawValue
+            : SyncStatus.synced.rawValue
 
         // Only replace track points when server actually sent them (detail/push).
         // Pull delta omits track points — keep local ones intact.

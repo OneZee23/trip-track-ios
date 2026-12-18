@@ -80,6 +80,11 @@ struct TripSyncPayload: Codable {
     let stoppedTime: Int?
     let region: String?
     let isPrivate: Bool
+    /// 0.9.7: публичная поездка, исключённая из «Интересного». Исходящий
+    /// пейлоад всегда шлёт явное значение (`true` или `false`), чтобы сброс
+    /// флага доезжал до других устройств; `nil` на входе значит старый сервер
+    /// и не затирает локальное значение.
+    var excludeFromDiscovery: Bool? = nil
     let vehicleId: UUID?
     /// Поездка пассажиром. Опционально: сервер без этой колонки ключа не шлёт,
     /// и старый бэкенд обязан декодироваться, а не ронять всю синхронизацию.
@@ -253,6 +258,7 @@ extension TripSyncPayload {
         // то, что видно чужим.
         self.region = trip.region
         self.isPrivate = trip.isPrivate
+        self.excludeFromDiscovery = trip.excludeFromDiscovery
         self.isTransfer = trip.isTransfer
         self.vehicleId = trip.vehicleId
         self.fuelCurrency = trip.fuelCurrency

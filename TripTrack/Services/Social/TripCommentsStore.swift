@@ -158,6 +158,7 @@ final class TripCommentsStore: ObservableObject {
         isPosting = true
         defer { isPosting = false }
 
+        let postingUserIdentifier = AuthService.shared.userIdentifier
         do {
             // singleAttempt: comment create is NOT idempotent (no client id,
             // duplicates allowed server-side) — a transport retry after a
@@ -174,6 +175,9 @@ final class TripCommentsStore: ObservableObject {
                     id: res.id, user: me, text: cleaned,
                     createdAt: res.createdAt, isMine: true,
                     parentId: rootId, replyToName: parent?.user.displayName)
+            }
+            if AuthService.shared.isSignedIn, AuthService.shared.userIdentifier == postingUserIdentifier {
+                FeedSeenTracker.shared.record(tripId: tripId, state: .engaged)
             }
             // Feed cards render the store-side «💬 N» — bump it in place.
             NotificationCenter.default.post(

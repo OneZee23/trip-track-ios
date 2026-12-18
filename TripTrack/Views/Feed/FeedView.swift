@@ -412,10 +412,16 @@ struct FeedView: View {
         // (including any trips that got added by going public) reconciles.
         .onReceive(NotificationCenter.default.publisher(for: .tripPrivacyChanged)) { notif in
             guard auth.isSignedIn else { return }
-            if let payload = notif.object as? PrivacyChangePayload, payload.isPrivate {
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    socialFeed.removeOptimistically(tripId: payload.tripId)
-                    followingFeed.removeOptimistically(tripId: payload.tripId)
+            if let payload = notif.object as? PrivacyChangePayload {
+                if payload.isPrivate {
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        socialFeed.removeOptimistically(tripId: payload.tripId)
+                        followingFeed.removeOptimistically(tripId: payload.tripId)
+                    }
+                } else if payload.excludeFromDiscovery == true {
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        socialFeed.removeOptimistically(tripId: payload.tripId)
+                    }
                 }
             }
             // Flipping a trip private↔public can change "has any private
@@ -705,7 +711,7 @@ struct FeedView: View {
 
     private func feedModeSwitcher(_ c: AppTheme.Colors) -> some View {
         HStack(spacing: 3) {
-            modePill(.all, label: AppStrings.all(lang.language), c: c)
+            modePill(.all, label: AppStrings.feedSegmentInteresting(lang.language), c: c)
                 .accessibilityIdentifier("feed_segment_all")
             modePill(.following, label: AppStrings.feedSegmentFollowing(lang.language), c: c)
                 .accessibilityIdentifier("feed_segment_following")
@@ -765,39 +771,69 @@ struct FeedView: View {
 
     @ViewBuilder
     private func allFeedPage(_ c: AppTheme.Colors) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                // Figma 140:933 rhythm: switcher(38) → 10 → first card. The
-                // switcher's own bottom padding carries the 10, so the page
-                // content adds ZERO on top — the old zero-height scroll
-                // anchor + top paddings stacked ~18pt of extra gap that made
-                // «Лента»→switcher and switcher→cards visibly uneven.
-                LazyVStack(spacing: 12) {
-                    connectivityBanner(c)
-                    // Обновление и объявления с сервера (0.9.0) — одна
-                    // карточка обновления на всё приложение живёт здесь.
-                    RemoteNoticeStack(placement: .feed, showsUpdate: true)
-                    socialFeedContent(c, store: socialFeed, isFollowing: false)
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    // Figma 140:933 rhythm: switcher(38) → 10 → first card. The
+                    // switcher's own bottom padding carries the 10, so the page
+                    // content adds ZERO on top — the old zero-height scroll
+                    // anchor + top paddings stacked ~18pt of extra gap that made
+                    // «Лента»→switcher and switcher→cards visibly uneven.
+                    LazyVStack(spacing: 12) {
+                        connectivityBanner(c)
+                        // Обновление и объявления с сервера (0.9.0) — одна
+                        // карточка обновления на всё приложение живёт здесь.
+                        RemoteNoticeStack(placement: .feed, showsUpdate: true)
+                        socialFeedContent(
+                            c,
+                            store: socialFeed,
+                            isFollowing: false,
+                            viewportHeight: max(0, geo.size.height - CustomTabBar.clearance)
+                        )
+                    }
+                    .id("feedTopAll")
+                    .padding(.horizontal, 14)
+                    // Clears the floating tab bar and no more. It was 120, which
+                    // left a field of empty background under the last card that a
+                    // scroll had to cross before it stopped.
+                    .padding(.bottom, CustomTabBar.clearance)
                 }
-                .id("feedTopAll")
-                .padding(.horizontal, 14)
-                // Clears the floating tab bar and no more. It was 120, which
-                // left a field of empty background under the last card that a
-                // scroll had to cross before it stopped.
-                .padding(.bottom, CustomTabBar.clearance)
-            }
-            .scrollIndicators(.hidden)
-            .background(c.bg)
-            .refreshable { await socialFeed.refresh() }
-            .onReceive(NotificationCenter.default.publisher(for: .feedScrollToTop)) { _ in
-                if !authorPath.isEmpty { authorPath.removeAll() }
-                else {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        proxy.scrollTo("feedTopAll", anchor: .top)
+                .coordinateSpace(name: "feedScroll")
+                .scrollIndicators(.hidden)
+                .background(c.bg)
+                .refreshable { await socialFeed.refresh() }
+                .onReceive(NotificationCenter.default.publisher(for: .feedScrollToTop)) { _ in
+                    if !authorPath.isEmpty { authorPath.removeAll() }
+                    else {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            proxy.scrollTo("feedTopAll", anchor: .top)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// True only when the «Интересное» discovery list is actually foregrounded
+    /// and unobstructed — prevents recording `.viewed` impressions while the
+    /// user is on «Подписки», pushed into detail, backgrounded, or looking at a modal.
+    private var isDiscoveryImpressionsActive: Bool {
+        feedMode == .all
+            && scenePhase == .active
+            && authorPath.isEmpty
+            && reactionPickerTrip == nil
+            && reactorsPeek == nil
+            && tripPendingDelete == nil
+            && tripPendingPrivate == nil
+            && hideConfirmTrip == nil
+            && tripPendingReport == nil
+            && linkShareData == nil
+            && shareSheetData == nil
+            && signInPrompt == nil
+            && !showBadges
+            && !showNotifications
+            && !showGarage
+            && !showDiscover
     }
 
     /// «Подписки» (Figma 141:1081): followed users + own public trips.
@@ -844,7 +880,7 @@ struct FeedView: View {
 
     @ViewBuilder
     private func socialFeedContent(
-        _ c: AppTheme.Colors, store: SocialFeedStore, isFollowing: Bool
+        _ c: AppTheme.Colors, store: SocialFeedStore, isFollowing: Bool, viewportHeight: CGFloat = 0
     ) -> some View {
         let lng = lang.language
 
@@ -861,6 +897,32 @@ struct FeedView: View {
                 .padding(.top, 12)
         } else if store.lastError != nil, store.trips.isEmpty {
             socialErrorState(c, lng: lng, store: store)
+        } else if store.trips.isEmpty, store.hasMore, !store.cursorExpired {
+            // Local privacy/discovery-mute filtering emptied all automatic skip
+            // hops, yet the server still has a next cursor. Offer an explicit
+            // continuation control instead of dead-ending on the empty state.
+            VStack(spacing: 12) {
+                if store.isLoadingMore {
+                    ProgressView()
+                        .padding(.vertical, 24)
+                } else {
+                    Button {
+                        Haptics.tap()
+                        Task { await store.loadMore() }
+                    } label: {
+                        Text(AppStrings.tryAgain(lng))
+                            .font(.inter(14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(AppTheme.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, 28)
+                    .accessibilityIdentifier("feed_continue_hidden_pages")
+                }
+            }
+            .frame(maxWidth: .infinity)
         } else if store.trips.isEmpty {
             if isFollowing {
                 followingEmptyState(c)
@@ -873,7 +935,11 @@ struct FeedView: View {
                 SocialFeedCardView(
                     trip: trip,
                     isOwn: isOwn,
+                    tracksImpressions: !isFollowing && isDiscoveryImpressionsActive,
+                    viewportHeight: viewportHeight,
+                    scrollCoordinateSpace: "feedScroll",
                     onTapCard: {
+                        FeedSeenTracker.shared.record(tripId: trip.id, state: .opened)
                         // Own trips open the regular TripDetailView (vehicle-based header,
                         // edit pencil, privacy toggle) — same experience as from "Мои".
                         if isOwn {
@@ -883,6 +949,7 @@ struct FeedView: View {
                         }
                     },
                     onTapComments: {
+                        FeedSeenTracker.shared.record(tripId: trip.id, state: .opened)
                         // Same routing as a card tap, but the detail screen
                         // lands on the discussion — tapping a comment count
                         // and getting the poster made you scroll for it.
@@ -976,8 +1043,48 @@ struct FeedView: View {
             if store.isLoadingMore {
                 ProgressView()
                     .padding(.vertical, 16)
+            } else if store.cursorExpired {
+                cursorExpiredBanner(c, store: store)
             }
         }
+    }
+
+    /// Shown when the server reports `FEED_CURSOR_EXPIRED` (HTTP 410) during
+    /// pagination: existing cards stay put without jumping, and the user
+    /// refreshes explicitly to start a fresh ranked snapshot.
+    private func cursorExpiredBanner(_ c: AppTheme.Colors, store: SocialFeedStore) -> some View {
+        let lng = lang.language
+        return HStack(spacing: 12) {
+            Image(systemName: "arrow.clockwise.circle.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(AppTheme.accent)
+            Text(AppStrings.feedCursorExpiredTitle(lng))
+                .font(.inter(14, weight: .semibold))
+                .foregroundStyle(c.text)
+            Spacer(minLength: 8)
+            Button {
+                Haptics.tap()
+                Task {
+                    await store.refresh()
+                    if store.lastError == nil && !store.cursorExpired {
+                        NotificationCenter.default.post(name: .feedScrollToTop, object: nil)
+                    }
+                }
+            } label: {
+                Text(AppStrings.feedCursorExpiredAction(lng))
+                    .font(.inter(13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(AppTheme.accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("feed_cursor_expired_refresh")
+        }
+        .padding(14)
+        .surfaceCard(cornerRadius: 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("feed_cursor_expired_banner")
     }
 
     /// Signed-in following feed with zero trips — the state Figma draws

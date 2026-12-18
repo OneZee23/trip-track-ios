@@ -983,13 +983,15 @@ struct ReactionCountChip: View {
 struct PublishTripSheet: View {
     let language: LanguageManager.Language
     /// Confirmation body incl. the cloud-sync-off appendix the parent
-    /// already computes.
+    /// already computes for the discovery-visible default.
     let message: String
+    var cloudSyncOff: Bool = false
     @State var descriptionText: String
+    @State var excludeFromDiscovery: Bool = false
     var trip: Trip? = nil
     var onEditHidden: () -> Void = {}
     var onQuickHide: (QuickHideEdge) -> Void = { _ in }
-    let onPublish: (String) -> Void
+    let onPublish: (String, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.distanceUnit) private var distanceUnit
@@ -997,6 +999,21 @@ struct PublishTripSheet: View {
     @State private var quickHideEdge: QuickHideEdge?
 
     enum QuickHideEdge { case start, end }
+
+    private var selectedVisibility: TripVisibility {
+        excludeFromDiscovery ? .profileAndFollowers : .profileAndDiscovery
+    }
+
+    private var effectiveMessage: String {
+        guard excludeFromDiscovery else { return message }
+        let base = AppStrings.privacyProfileAndFollowersHint(language)
+            + "\n\n"
+            + AppStrings.privacyProfileAndFollowersFootnote(language)
+        if cloudSyncOff {
+            return base + "\n\n" + AppStrings.publishConfirmCloudOff(language)
+        }
+        return base
+    }
 
     var body: some View {
         let c = AppTheme.colors(for: scheme)
@@ -1048,17 +1065,31 @@ struct PublishTripSheet: View {
                 }
             }
 
-            Text(message)
+            Text(effectiveMessage)
                 .font(.inter(14))
                 .lineSpacing(3.5)
                 .foregroundStyle(c.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    publishScopePill(.profileAndDiscovery, c: c)
+                    publishScopePill(.profileAndFollowers, c: c)
+                }
+                .padding(3)
+                .background(c.cardAlt, in: RoundedRectangle(cornerRadius: 12))
+
+                Text(AppStrings.visibilityHint(selectedVisibility, language))
+                    .font(.inter(12))
+                    .foregroundStyle(c.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Text(AppStrings.publishOptionalDescLabel(language))
                 .font(.inter(10, weight: .bold))
                 .tracking(0.5)
                 .foregroundStyle(c.textTertiary)
-                .padding(.top, 4)
+                .padding(.top, 2)
 
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $descriptionText)
@@ -1095,8 +1126,9 @@ struct PublishTripSheet: View {
                 Button {
                     Haptics.action()
                     let text = descriptionText
+                    let exclude = excludeFromDiscovery
                     dismiss()
-                    onPublish(text)
+                    onPublish(text, exclude)
                 } label: {
                     Text(AppStrings.publishAction(language))
                         .font(.inter(15, weight: .bold))
@@ -1123,6 +1155,32 @@ struct PublishTripSheet: View {
             guard let trip else { quickHideEdge = nil; return }
             quickHideEdge = nearbyUnhiddenEdge(for: trip)
         }
+    }
+
+    private func publishScopePill(_ scope: TripVisibility, c: AppTheme.Colors) -> some View {
+        let active = selectedVisibility == scope
+        return Button {
+            Haptics.selection()
+            excludeFromDiscovery = scope.excludeFromDiscovery
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: scope.systemImage)
+                    .font(.system(size: 12, weight: .semibold))
+                Text(AppStrings.visibilityTitle(scope, language))
+                    .font(.inter(12, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(active ? c.text : c.textSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .background(active ? c.card : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? [.isSelected] : [])
+        .accessibilityIdentifier(scope == .profileAndDiscovery ? "publish_scope_discovery" : "publish_scope_followers")
     }
 
     private func publicPreview(_ trip: Trip, c: AppTheme.Colors) -> some View {

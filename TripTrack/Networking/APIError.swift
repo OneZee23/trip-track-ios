@@ -12,6 +12,7 @@ enum APIError: Error, Equatable {
     case vehicleNotFound
     case journeyNotFound
     case photoNotFound
+    case feedCursorExpired
     case unknownServer(code: String, message: String)
     case network(URLError)
     case decoding(String)
@@ -31,6 +32,7 @@ enum APIError: Error, Equatable {
         case "VEHICLE_NOT_FOUND":      return .vehicleNotFound
         case "JOURNEY_NOT_FOUND":      return .journeyNotFound
         case "PHOTO_NOT_FOUND":        return .photoNotFound
+        case "FEED_CURSOR_EXPIRED":    return .feedCursorExpired
         default:                        return .unknownServer(code: code, message: message)
         }
     }

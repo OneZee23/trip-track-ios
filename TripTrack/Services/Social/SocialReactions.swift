@@ -16,12 +16,18 @@ extension SocialFeedTrip {
             maxAltitude: maxAltitude, drivingTime: drivingTime, stoppedTime: stoppedTime,
             region: region, isPrivate: isPrivate,
             previewPolyline: previewPolyline,
-            photoCount: photoCount, firstPhotoThumbnail: firstPhotoThumbnail,
+            previewBreaks: previewBreaks,
+            photoCount: photoCount,
+            firstPhotoThumbnail: firstPhotoThumbnail,
+            firstPhotoThumbnailUrl: firstPhotoThumbnailUrl,
             vehicle: vehicle,
             reactionCount: reactionCount, reactionBreakdown: reactionBreakdown,
             myReaction: myReaction, badgeIds: badgeIds,
             commentCountRaw: commentCount,
-            journey: journey
+            journey: journey,
+            source: source,
+            publishedAt: publishedAt,
+            discoveryAt: discoveryAt
         )
     }
 
@@ -48,12 +54,18 @@ extension SocialFeedTrip {
             maxAltitude: maxAltitude, drivingTime: drivingTime, stoppedTime: stoppedTime,
             region: region, isPrivate: isPrivate,
             previewPolyline: previewPolyline,
-            photoCount: photoCount, firstPhotoThumbnail: firstPhotoThumbnail,
+            previewBreaks: previewBreaks,
+            photoCount: photoCount,
+            firstPhotoThumbnail: firstPhotoThumbnail,
+            firstPhotoThumbnailUrl: firstPhotoThumbnailUrl,
             vehicle: vehicle,
             reactionCount: reactionCount, reactionBreakdown: updated,
             myReaction: myReaction, badgeIds: badgeIds,
             commentCountRaw: commentCountRaw,
-            journey: journey
+            journey: journey,
+            source: source,
+            publishedAt: publishedAt,
+            discoveryAt: discoveryAt
         )
     }
 

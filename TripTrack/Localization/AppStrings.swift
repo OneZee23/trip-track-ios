@@ -8993,3 +8993,83 @@ extension AppStrings {
             .replacingOccurrences(of: "{gears}", with: String(gears))
     }
 }
+
+// MARK: - Smart Feed (0.9.7)
+
+extension AppStrings {
+    static func feedSegmentInteresting(_ l: LanguageManager.Language) -> String {
+        tr(l, "feedSegmentInteresting", ru: "Интересное", en: "Discover")
+    }
+    static func privacyProfileAndFollowers(_ l: LanguageManager.Language) -> String {
+        tr(l, "privacyProfileAndFollowers", ru: "Профиль и подписки", en: "Profile & followers")
+    }
+    static func privacyProfileAndFollowersHint(_ l: LanguageManager.Language) -> String {
+        tr(l, "privacyProfileAndFollowersHint",
+           ru: "Видно в профиле, гараже и у подписчиков, но не в «Интересном»",
+           en: "Shown in your profile, garage and to followers, not in Discover")
+    }
+    static func privacyProfileAndDiscovery(_ l: LanguageManager.Language) -> String {
+        tr(l, "privacyProfileAndDiscovery", ru: "Профиль и рекомендации", en: "Profile & Discover")
+    }
+    static func privacyProfileAndDiscoveryHint(_ l: LanguageManager.Language) -> String {
+        tr(l, "privacyProfileAndDiscoveryHint",
+           ru: "Видно в профиле, у подписчиков и в ленте «Интересное»",
+           en: "Shown in your profile, to followers and in Discover")
+    }
+    static func privacyProfileAndFollowersFootnote(_ l: LanguageManager.Language) -> String {
+        tr(l, "privacyProfileAndFollowersFootnote",
+           ru: "В режиме «Профиль и подписки» поездка остаётся публичной в вашем профиле и по ссылке — она лишь не попадает в общие рекомендации.",
+           en: "In Profile & followers, the trip remains public on your profile and via link — it is only excluded from Discover.")
+    }
+    static func feedCursorExpiredTitle(_ l: LanguageManager.Language) -> String {
+        tr(l, "feedCursorExpiredTitle", ru: "Лента обновилась", en: "Feed updated")
+    }
+    static func feedCursorExpiredAction(_ l: LanguageManager.Language) -> String {
+        tr(l, "feedCursorExpiredAction", ru: "Обновить", en: "Refresh")
+    }
+    static func summaryRoutineSavedTitle(_ l: LanguageManager.Language) -> String {
+        tr(l, "summaryRoutineSavedTitle", ru: "Сохранено в дневник", en: "Saved to your journal")
+    }
+    static func summaryRoutineSavedHint(_ l: LanguageManager.Language) -> String {
+        tr(l, "summaryRoutineSavedHint",
+           ru: "Видно только вам. При желании можно открыть для профиля или ленты.",
+           en: "Visible only to you. You can share it to your profile or feed anytime.")
+    }
+    static func summaryShareAction(_ l: LanguageManager.Language) -> String {
+        tr(l, "summaryShareAction", ru: "Поделиться", en: "Share")
+    }
+    static func summaryEventNudgeTitle(_ l: LanguageManager.Language) -> String {
+        tr(l, "summaryEventNudgeTitle",
+           ru: "Добавьте пару слов о поездке",
+           en: "Add a few words about the drive")
+    }
+    static func summaryVisibilityLabel(_ l: LanguageManager.Language) -> String {
+        tr(l, "summaryVisibilityLabel", ru: "Кто увидит поездку", en: "Who can see this trip")
+    }
+    static func journeyPublishIncludeDiscovery(_ l: LanguageManager.Language) -> String {
+        tr(l, "journeyPublishIncludeDiscovery",
+           ru: "Показывать в «Интересном»",
+           en: "Show in Discover")
+    }
+    static func journeyPublishIncludeDiscoveryHint(_ l: LanguageManager.Language) -> String {
+        tr(l, "journeyPublishIncludeDiscoveryHint",
+           ru: "Если выключить, поездки откроются только в профиле и у подписчиков",
+           en: "When off, trips appear only on your profile and to followers")
+    }
+
+    static func visibilityTitle(_ visibility: TripVisibility, _ l: LanguageManager.Language) -> String {
+        switch visibility {
+        case .onlyMe: return privacyOnlyMe(l)
+        case .profileAndFollowers: return privacyProfileAndFollowers(l)
+        case .profileAndDiscovery: return privacyProfileAndDiscovery(l)
+        }
+    }
+
+    static func visibilityHint(_ visibility: TripVisibility, _ l: LanguageManager.Language) -> String {
+        switch visibility {
+        case .onlyMe: return privacyOnlyMeHint(l)
+        case .profileAndFollowers: return privacyProfileAndFollowersHint(l)
+        case .profileAndDiscovery: return privacyProfileAndDiscoveryHint(l)
+        }
+    }
+}

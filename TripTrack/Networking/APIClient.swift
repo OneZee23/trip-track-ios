@@ -261,6 +261,12 @@ final class APIClient {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             if let throttled = Self.throttleError(status: status, data: data) { throw throttled }
+            if status == 410,
+               path == APIEndpoint.socialFeed,
+               let envelopeErr = Self.errorEnvelope(from: data),
+               case .feedCursorExpired = envelopeErr {
+                throw envelopeErr
+            }
             throw APIError.invalidHTTPStatus(status)
         }
         let envelope: APIEnvelope<Res>
@@ -517,6 +523,32 @@ final class APIClient {
               body.statusCode == 429 || body.message?.contains("ThrottlerException") == true
         else { return nil }
         return .tooManyRequests
+    }
+
+    /// Parses a JSON-RPC error envelope returned on a non-200 4xx HTTP status
+    /// (for example HTTP 410 `FEED_CURSOR_EXPIRED`). Returns nil when the body
+    /// is not a structured error envelope so generic 4xx responses keep
+    /// throwing `APIError.invalidHTTPStatus(status)`.
+    nonisolated static func errorEnvelope(from data: Data) -> APIError? {
+        guard !data.isEmpty else { return nil }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .custom { d in
+            let c = try d.singleValueContainer()
+            let s = try c.decode(String.self)
+            if let date = ISODate.parse(s) { return date }
+            throw APIError.decoding("invalid ISO8601: \(s)")
+        }
+        guard let envelope = try? dec.decode(APIEnvelope<EmptyResponse>.self, from: data),
+              envelope.status == .error,
+              let code = envelope.code, !code.isEmpty
+        else { return nil }
+        let lastModified = envelope.serverLastModifiedAt.flatMap { ISODate.parse($0) }
+        return APIError.from(
+            code: code,
+            message: envelope.message ?? "",
+            serverVersion: envelope.serverVersion,
+            serverLastModifiedAt: lastModified
+        )
     }
 
     // MARK: - HTTP transport helper

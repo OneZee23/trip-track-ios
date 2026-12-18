@@ -49,14 +49,22 @@ struct SocialFeedVehicle: Codable, Hashable {
 
 // MARK: - Feed
 
+struct SocialFeedSeenEntry: Codable, Hashable {
+    let tripId: UUID
+    let state: String
+}
+
 struct SocialFeedRequest: Codable {
     let limit: Int?
     let cursor: String?
-    /// Feed composition: nil/"all" = global discovery feed (default, what
-    /// deployed servers understand); "following" = followed users + own
-    /// public trips only (backend feat/account-page+). encodeIfPresent via
-    /// optional keeps old servers happy — they ignore unknown fields.
+    /// Feed composition: "discovery" = ranked Interesting feed (0.9.7+),
+    /// nil/"all" = legacy global feed, "following" = chronological feed of
+    /// followed authors. encodeIfPresent via optional keeps old servers happy.
     var type: String? = nil
+    /// Locally observed impressions / opens / engagements sent on page 1 of
+    /// discovery so the server can apply soft seen-decay without re-serving
+    /// already-viewed trips at the top.
+    var seen: [SocialFeedSeenEntry]? = nil
 }
 
 struct SocialFeedResponse: Codable {
@@ -120,6 +128,9 @@ struct SocialFeedTrip: Codable, Identifiable, Hashable {
     // local save and server-side `/social/feed` re-render.
     var photoCount: Int
     var firstPhotoThumbnail: String?
+    /// Signed R2 thumbnail URL for the trip's first visible photo (0.9.7+).
+    /// Optional for backward compatibility with older servers or photo-less trips.
+    var firstPhotoThumbnailUrl: String? = nil
     /// Vehicle name + avatar that the trip was recorded in. Server-rendered
     /// for every trip in the feed so own and others' cards share the same
     /// "what car was this in?" line — no more silently hiding it for non-self
@@ -147,9 +158,17 @@ struct SocialFeedTrip: Codable, Identifiable, Hashable {
     /// `.recorded` — каждая поездка, доехавшая сюда без этого ключа, была
     /// записана треком.
     var source: TripOrigin?
+    /// First server-stamped time the trip became public (`is_private = false`, 0.9.7+).
+    var publishedAt: Date? = nil
+    /// First server-stamped time the trip became eligible for «Интересное» (0.9.7+).
+    var discoveryAt: Date? = nil
 
     /// Decode-safe comment total: absent key (pre-comments backend) → 0.
     var commentCount: Int { commentCountRaw ?? 0 }
+
+    /// Effective timestamp shown in the author header and used for delayed-publish
+    /// dual-date detection (`effectivePublishDate - startDate >= 24h`).
+    var effectivePublishDate: Date? { discoveryAt ?? publishedAt }
 
     /// Explicit keys only to map `commentCountRaw` ← "commentCount" —
     /// every other property keys as itself.
@@ -157,11 +176,12 @@ struct SocialFeedTrip: Codable, Identifiable, Hashable {
         case id, author, title, description, startDate, endDate
         case distance, duration, maxSpeed, elevation, maxAltitude
         case drivingTime, stoppedTime, region, isPrivate, previewPolyline, previewBreaks
-        case photoCount, firstPhotoThumbnail, vehicle
+        case photoCount, firstPhotoThumbnail, firstPhotoThumbnailUrl, vehicle
         case reactionCount, reactionBreakdown, myReaction, badgeIds
         case commentCountRaw = "commentCount"
         case journey
         case source
+        case publishedAt, discoveryAt
     }
 
     /// Средняя за поездку, в метрах в секунду — как у своей поездки
@@ -418,6 +438,7 @@ struct SocialProfileRecentTrip: Codable, Identifiable, Hashable {
     var isPrivate: Bool? = nil
     var photoCount: Int? = nil
     var firstPhotoThumbnail: String? = nil
+    var firstPhotoThumbnailUrl: String? = nil
     var vehicle: SocialFeedVehicle? = nil
     var reactionCount: Int? = nil
     var reactionBreakdown: [ReactionTally]? = nil
@@ -428,6 +449,9 @@ struct SocialProfileRecentTrip: Codable, Identifiable, Hashable {
     /// average speed from distance ÷ duration instead of carrying one.
     var averageSpeed: Double? = nil
     var previewBreaks: [Int]? = nil
+    var source: TripOrigin? = nil
+    var publishedAt: Date? = nil
+    var discoveryAt: Date? = nil
 
     /// The feed's item for this trip. `fallbackAuthor` is the profile being
     /// looked at — it only gets used against a server that predates the
@@ -453,6 +477,7 @@ struct SocialProfileRecentTrip: Codable, Identifiable, Hashable {
             previewBreaks: previewBreaks,
             photoCount: photoCount ?? 0,
             firstPhotoThumbnail: firstPhotoThumbnail,
+            firstPhotoThumbnailUrl: firstPhotoThumbnailUrl,
             vehicle: vehicle,
             reactionCount: reactionCount ?? 0,
             reactionBreakdown: reactionBreakdown ?? [],
@@ -461,7 +486,10 @@ struct SocialProfileRecentTrip: Codable, Identifiable, Hashable {
             commentCountRaw: commentCount,
             // Профиль путешествия не возит: `/social/profile` собирает
             // элемент своим билдером и ключа `journey` в нём нет.
-            journey: nil
+            journey: nil,
+            source: source,
+            publishedAt: publishedAt,
+            discoveryAt: discoveryAt
         )
     }
 

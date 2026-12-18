@@ -8,70 +8,124 @@ private let socialLog = Logger(subsystem: "com.triptrack", category: "social")
 final class SocialFeedStore: ObservableObject {
     /// Which server-side feed composition this instance mirrors.
     enum FeedType: String {
-        case all
+        case discovery
         case following
     }
 
-    /// Global discovery feed («Все») — the instance every reaction/privacy/
-    /// photo consumer references; its name must stay `shared`.
-    static let shared = SocialFeedStore(type: .all)
-    /// «Подписки» — followed users + own public trips. Separate instance so
-    /// both segments keep independent pages/cursors; all notification-driven
-    /// self-healing (privacy/delete/photo/comment observers) applies to both.
+    typealias FeedFetcher = @MainActor (SocialFeedRequest) async throws -> SocialFeedResponse
+    typealias HiddenIDsProvider = @MainActor ([UUID], Bool) -> Set<UUID>
+    typealias SeenEntriesProvider = @MainActor () -> [SocialFeedSeenEntry]
+
+    /// Global discovery feed («Интересное») — the instance every reaction/
+    /// privacy/photo consumer references; its name must stay `shared`.
+    static let shared = SocialFeedStore(type: .discovery)
+    /// «Подписки» — chronological feed of followed authors (`published_at DESC`).
+    /// Separate instance so both segments keep independent pages/cursors; all
+    /// notification-driven self-healing applies to both.
     static let following = SocialFeedStore(type: .following)
 
     private let feedType: FeedType
+    private let fetcher: FeedFetcher
+    private let hiddenIDsProvider: HiddenIDsProvider
+    private let seenEntriesProvider: SeenEntriesProvider
+    private let isOfflineProvider: () -> Bool
+    private let onClearSeen: () -> Void
 
     @Published private(set) var trips: [SocialFeedTrip] = []
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingMore = false
     @Published private(set) var lastError: APIError?
+    /// True when the server reports `FEED_CURSOR_EXPIRED` during pagination.
+    /// Existing cards remain intact; the UI renders an explicit refresh banner
+    /// instead of silently appending page 1 or clearing the scroll view.
+    @Published private(set) var cursorExpired = false
+    /// Published so `FeedView` can offer a continuation control if local hiding
+    /// emptied the first `maxHiddenSkipHops` pages while more pages exist.
+    @Published private(set) var hasMore = true
 
     private var nextCursor: String?
-    private var hasMore = true
     private var currentTask: Task<Void, Never>?
-    /// Monotonic counter incremented on each refresh. Used to detect
-    /// "is the in-flight Task still the one I started?" without relying
-    /// on Task identity (Task is a struct — `===` doesn't compile).
-    /// Without this, a finished refresh from yesterday would leave
-    /// `currentTask` non-nil and `loadIfNeeded()` would silently no-op
-    /// forever.
+    private var loadMoreTask: Task<Void, Never>?
+    private var reconcileTask: Task<Void, Never>?
+    private var coldStartRetryTask: Task<Void, Never>?
+    /// Monotonic counter incremented on each refresh or clear.
     private var refreshGeneration: Int = 0
-    /// Wall-clock timestamp of the last successful fetch. `loadIfNeeded`
-    /// triggers a fresh fetch once this is older than `staleness`, even
-    /// if `trips` is non-empty — otherwise app reopens an hour later
-    /// still show old feed until the user pulls-to-refresh. Trip
-    /// activity is low-frequency (driving sessions) so 15 minutes is a
-    /// reasonable middle ground vs. battery + bandwidth.
+    /// Monotonic counter incremented on each in-place photo reconciliation.
+    private var reconcileGeneration: Int = 0
+    /// Monotonic counter incremented on `clear()` (sign-out / account switch)
+    /// so in-flight reactions or retries never write back into a fresh session.
+    private var sessionGeneration: Int = 0
+    private var pendingPhotoReconcile = false
+    /// Fallback flag for older servers that do not recognize `type: "discovery"`
+    /// yet and respond with `VALIDATION_FAILED`. Flipped only after the fallback
+    /// request succeeds, and reset on `clear()`.
+    private var legacyDiscoveryFallback = false
+    /// Wall-clock timestamp of the last successful fetch.
     private var lastLoadedAt: Date?
     private let staleness: TimeInterval = 15 * 60
     private var cancellables = Set<AnyCancellable>()
-    /// Debounce hub for server-confirmed photo refreshes. When Cloud Sync
-    /// drains, each uploaded photo posts a no-delta `.tripPhotosChanged`;
-    /// calling `refresh()` (a `/social/feed` round-trip) per photo hammered the
-    /// network and republished the whole feed repeatedly. Routing those events
-    /// through this subject collapses a burst into a single trailing refresh.
+    /// Debounce hub for server-confirmed photo refreshes.
     private let serverPhotoRefresh = PassthroughSubject<Void, Never>()
-    /// Bounded cold-start auto-retry counter. The FIRST feed load after launch
-    /// can fail on a not-yet-warm connection (cold LAN/localhost dev backend,
-    /// momentary no-route on app start, or a flaky RU mobile network exhausting
-    /// APIClient's in-place attempts). Without this the feed dead-ends on the
-    /// empty/error state until a MANUAL pull-to-refresh. Reset on any success.
     private var coldStartRetries = 0
     private let maxColdStartRetries = 2
+    /// Upper bound on automatic continuation hops when `withoutLocallyHidden`
+    /// strips every trip from a fetched page.
+    private let maxHiddenSkipHops = 3
     /// Last-known `myReaction` per trip id, remembered for EVERY trip a feed
-    /// page ever served (not just the trips currently cached). A detail screen
-    /// can outlive its trip's presence in `trips` — refresh() replaces the
-    /// array with a fresh 20-item page-1, evicting deep-scrolled trips — and
-    /// reactions must still toggle correctly there instead of silently
-    /// no-oping. Session-scoped, bounded by feed browsing; cleared on
-    /// sign-out via `clear()`.
+    /// page ever served.
     private var knownReactions: [UUID: String?] = [:]
 
-    private init(type: FeedType) {
+    private convenience init(type: FeedType) {
+        self.init(
+            type: type,
+            fetcher: { req in
+                try await APIClient.shared.post(
+                    APIEndpoint.socialFeed,
+                    body: req,
+                    requiresAuth: AuthService.shared.isSignedIn
+                )
+            },
+            hiddenIDsProvider: { ids, includeDiscoveryExcluded in
+                TripManager.locallyHiddenTripIds(
+                    among: ids,
+                    includeDiscoveryExcluded: includeDiscoveryExcluded
+                )
+            },
+            seenEntriesProvider: {
+                FeedSeenTracker.shared.payloadEntries()
+            },
+            isOfflineProvider: {
+                CacheManager.shared.isOffline
+            },
+            onClearSeen: {
+                FeedSeenTracker.shared.clear()
+            },
+            observeNotifications: true
+        )
+    }
+
+    /// Designated initializer exposed `internal` so unit tests can drive
+    /// `SocialFeedStore` deterministically without live networking or shared
+    /// CoreData/notification side-effects.
+    init(
+        type: FeedType,
+        fetcher: @escaping FeedFetcher,
+        hiddenIDsProvider: @escaping HiddenIDsProvider = { _, _ in [] },
+        seenEntriesProvider: @escaping SeenEntriesProvider = { [] },
+        isOfflineProvider: @escaping () -> Bool = { false },
+        onClearSeen: @escaping () -> Void = {},
+        observeNotifications: Bool = false
+    ) {
         self.feedType = type
-        // Network came back: reload if we're sitting on an offline error, so
-        // the user doesn't have to notice and pull down themselves.
+        self.fetcher = fetcher
+        self.hiddenIDsProvider = hiddenIDsProvider
+        self.seenEntriesProvider = seenEntriesProvider
+        self.isOfflineProvider = isOfflineProvider
+        self.onClearSeen = onClearSeen
+
+        guard observeNotifications else { return }
+
+        // Network came back: reload if we're sitting on an offline error.
         CacheManager.shared.networkRestored
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
@@ -82,23 +136,16 @@ final class SocialFeedStore: ObservableObject {
                 }
             }
             .store(in: &cancellables)
-        // Photo added/removed/uploaded somewhere in the app. The notification
-        // arrives twice for the same change — once optimistically from
-        // `TripRepository` with a `delta` (+1 add / -1 delete) so we can
-        // bump the card's `photoCount` instantly, and again from
-        // `APISyncTransport` after the upload lands (no delta) so we can
-        // reconcile with the server's authoritative count.
-        // Privacy flips can happen while FeedView (the only view-level
-        // reconciler) is UNMOUNTED — from the record-tab completion summary
-        // or a trip detail pushed on the Я tab. The store must self-heal:
-        // hide → drop the card + invalidate freshness; publish → invalidate
-        // so the next loadIfNeeded actually refetches instead of trusting
-        // the 15-minute window. Idempotent with FeedView's own handler.
+
         NotificationCenter.default.publisher(for: .tripPrivacyChanged)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 guard let self, let payload = note.object as? PrivacyChangePayload else { return }
                 if payload.isPrivate {
+                    self.removeOptimistically(tripId: payload.tripId)
+                } else if payload.excludeFromDiscovery == true && self.feedType == .discovery {
+                    // Public trip muted from «Интересное»: drop immediately from
+                    // discovery while staying visible in profile and «Подписки».
                     self.removeOptimistically(tripId: payload.tripId)
                 } else {
                     self.lastLoadedAt = nil
@@ -112,36 +159,24 @@ final class SocialFeedStore: ObservableObject {
                 guard let self else { return }
                 if let tripId = note.userInfo?["tripId"] as? UUID,
                    let delta = note.userInfo?["delta"] as? Int {
-                    // Local-side optimistic event — bump and DON'T refresh.
-                    // Refreshing now would round-trip the still-stale server
-                    // count and overwrite our optimistic update before the
-                    // upload/delete actually lands. The server-confirmed
-                    // notification (no delta) below triggers the reconcile.
                     self.bumpPhotoCount(tripId: tripId, delta: delta)
                 } else {
-                    // Server-confirmed event — fetch authoritative state, but
-                    // debounced (below) so a drain of N photos = one refresh.
                     self.serverPhotoRefresh.send(())
                 }
             }
             .store(in: &cancellables)
 
-        // THROTTLE (not debounce): one /social/feed refresh per window at most,
-        // but a long continuous photo drain still refreshes periodically rather
-        // than withholding every update until the stream finally quiesces.
+        // THROTTLE (not debounce): reconcile server photo thumbnails/counts in
+        // place without resetting the user's scroll position or pagination cursor.
         serverPhotoRefresh
             .throttle(for: .seconds(2), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in
-                Task { @MainActor [weak self] in await self?.refresh() }
+                Task { @MainActor [weak self] in
+                    await self?.reconcilePhotosInPlace()
+                }
             }
             .store(in: &cancellables)
 
-        // Trip deleted (detail-screen «…» menu — the only delete flow). Like
-        // privacy flips, this can fire while FeedView is unmounted, so the
-        // store must self-heal: drop the card immediately and invalidate
-        // freshness so the next loadIfNeeded refetches authoritative state.
-        // Without this, deleting an own PUBLIC trip left a ghost card in
-        // «Все» for up to the 15-minute staleness window.
         NotificationCenter.default.publisher(for: .tripDeleted)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
@@ -154,11 +189,6 @@ final class SocialFeedStore: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Comment posted/deleted by the signed-in user in a detail screen —
-        // bump the card's «💬 N» counter in place. Same optimistic pattern as
-        // `bumpPhotoCount`; without it the card contradicts what the user
-        // just did until a manual pull-to-refresh or the staleness window.
-        // userInfo: ["tripId": UUID, "delta": Int].
         NotificationCenter.default.publisher(for: .tripCommentCountChanged)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
@@ -177,37 +207,79 @@ final class SocialFeedStore: ObservableObject {
         guard let idx = trips.firstIndex(where: { $0.id == tripId }) else { return }
         var t = trips[idx]
         t.photoCount = max(0, t.photoCount + delta)
-        // If we just dropped to 0, clear the cached thumbnail too — otherwise
-        // the indicator flips off but the preview tile stays for the
-        // half-second until the server-confirming refresh lands.
-        if t.photoCount == 0 { t.firstPhotoThumbnail = nil }
+        if t.photoCount == 0 {
+            t.firstPhotoThumbnail = nil
+            t.firstPhotoThumbnailUrl = nil
+        }
         trips[idx] = t
     }
 
-    /// Optimistic in-place bump of a feed card's comment counter so the «💬 N»
-    /// bubble reflects a just-posted/deleted comment without waiting for a
-    /// `/social/feed` round-trip.
+    /// Optimistic in-place bump of a feed card's comment counter.
     private func bumpCommentCount(tripId: UUID, delta: Int) {
         guard let idx = trips.firstIndex(where: { $0.id == tripId }) else { return }
         let t = trips[idx]
         trips[idx] = t.with(commentCount: max(0, t.commentCount + delta))
     }
 
+    /// Reconciles server-confirmed photo counts/thumbnails into currently loaded
+    /// cards WITHOUT replacing `trips`, resetting `nextCursor`, or jumping the
+    /// user's scroll position back to the top (Smart Feed bug fix #1).
+    func reconcilePhotosInPlace() async {
+        guard !isOfflineProvider() else { return }
+        guard !trips.isEmpty else {
+            await refresh()
+            return
+        }
+        if isLoading {
+            pendingPhotoReconcile = true
+            return
+        }
+        reconcileTask?.cancel()
+        reconcileGeneration &+= 1
+        let myGen = refreshGeneration
+        let myReconcileGen = reconcileGeneration
+        let req = makeRequest(cursor: nil, includeSeen: false)
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await self.performFetch(req)
+                try Task.checkCancellation()
+                guard self.refreshGeneration == myGen,
+                      self.reconcileGeneration == myReconcileGen else { return }
+                let byId = Dictionary(res.trips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var updated = self.trips
+                var changed = false
+                for idx in updated.indices {
+                    guard let fresh = byId[updated[idx].id] else { continue }
+                    if updated[idx].photoCount != fresh.photoCount
+                        || updated[idx].firstPhotoThumbnail != fresh.firstPhotoThumbnail
+                        || updated[idx].firstPhotoThumbnailUrl != fresh.firstPhotoThumbnailUrl {
+                        updated[idx].photoCount = fresh.photoCount
+                        updated[idx].firstPhotoThumbnail = fresh.firstPhotoThumbnail
+                        updated[idx].firstPhotoThumbnailUrl = fresh.firstPhotoThumbnailUrl
+                        changed = true
+                    }
+                }
+                if changed {
+                    self.trips = updated
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                // Silent background reconcile — keep existing cards intact.
+                socialLog.debug("in-place photo reconcile skipped: \(error.localizedDescription)")
+            }
+        }
+        reconcileTask = task
+        await task.value
+        if reconcileGeneration == myReconcileGen {
+            reconcileTask = nil
+        }
+    }
+
     // MARK: - Load
 
-    /// Lifecycle-friendly load that no-ops when fresh data is already
-    /// on screen or a refresh is in flight. Call sites that fire on
-    /// view appear / tab switch / sign-in flip should use this —
-    /// otherwise repeated cancel+restart of `refresh()` torpedoes
-    /// in-flight requests on slow networks.
-    ///
-    /// "Fresh enough" = loaded within the last `staleness` interval.
-    /// Past that window, even with cached `trips`, we kick a fresh
-    /// fetch so the user doesn't reopen the app the next day to find
-    /// yesterday's feed.
-    ///
-    /// Explicit user actions (pull-to-refresh, retry button) and
-    /// invalidation events (publish/unpublish) keep using `refresh()`.
     func loadIfNeeded() async {
         if currentTask != nil { return }
         if !trips.isEmpty, let last = lastLoadedAt,
@@ -218,74 +290,57 @@ final class SocialFeedStore: ObservableObject {
     }
 
     func refresh() async {
-        // Offline: fail immediately instead of handing the request to
-        // URLSession and then sitting on its timeout ladder plus our own
-        // cold-start retries. In airplane mode that combination showed
-        // «Загружаем ленту…» for minutes and never reached the error state.
-        if CacheManager.shared.isOffline {
+        coldStartRetryTask?.cancel()
+        coldStartRetryTask = nil
+        reconcileTask?.cancel()
+        reconcileTask = nil
+        reconcileGeneration &+= 1
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
+        isLoadingMore = false
+
+        if isOfflineProvider() {
             currentTask?.cancel()
             currentTask = nil
             isLoading = false
             if trips.isEmpty { lastError = .network(URLError(.notConnectedToInternet)) }
             return
         }
-        // Cancel any in-flight refresh so pull-to-refresh always triggers a fresh
-        // fetch. The previous URLSession task gets cancelled via Task cooperative
-        // cancellation — its -999 error is swallowed by fetchPage()'s catch.
         currentTask?.cancel()
         refreshGeneration &+= 1
         let myGen = refreshGeneration
-        // Set synchronously (we're @MainActor) so there is no frame where
-        // isLoading is false while trips is empty — FeedView renders the
-        // "feed is empty" state on `trips.isEmpty && !isLoading`.
         isLoading = true
 
+        // Notice: do NOT wipe `nextCursor` or `hasMore` before the response
+        // arrives — `fetchPage(replace: true)` requests `cursor: nil` and swaps
+        // `trips + nextCursor + hasMore + cursorExpired` atomically on success.
         let task = Task { [weak self] in
             guard let self else { return }
-            await MainActor.run {
-                self.nextCursor = nil
-                self.hasMore = true
-            }
-            await self.fetchPage(replace: true)
+            await self.fetchPage(replace: true, generation: myGen)
         }
         currentTask = task
         await task.value
-        // Only the LATEST refresh clears shared state. A superseded refresh
-        // (cancelled by a newer one — e.g. the Cloud-Sync photo-drain reconcile
-        // torpedoing the initial cold-start load) must NOT flip isLoading=false
-        // while its successor is still fetching, or the "feed is empty" message
-        // flashes for the ~second the refire takes on slow links (VPN / cold RU
-        // mobile). Guarding by generation keeps the spinner up instead. Also
-        // clears currentTask so loadIfNeeded() doesn't silently no-op forever.
         if refreshGeneration == myGen {
             currentTask = nil
             isLoading = false
+            if pendingPhotoReconcile {
+                pendingPhotoReconcile = false
+                await reconcilePhotosInPlace()
+            }
         }
     }
 
-    /// Optimistic removal used when the user flips one of their own trips back to
-    /// private from the detail screen — removes the card immediately so the feed
-    /// reflects the new privacy state without waiting for the server round-trip.
-    /// Also invalidates `lastLoadedAt` so a subsequent `loadIfNeeded` re-fetches
-    /// the authoritative server state instead of treating the locally-mutated
-    /// cache as fresh (which would let the freshness window mask a missed sync).
-    /// Drops trips this device has already been told to hide.
-    ///
-    /// Taking a trip private writes the flip locally and queues the server
-    /// side of it; until that operation lands — no session, no network, a
-    /// failed attempt — the server keeps serving the trip publicly and the
-    /// next feed load put it straight back in front of the person who hid it.
-    /// `removeOptimistically` only ever covered the same session. The local
-    /// row is the owner's stated intent, so it wins over the server's copy on
-    /// the owner's own screen.
-    ///
-    /// It does NOT mean the trip is hidden from anyone else — that is what the
-    /// queued operation is for, and why taking a trip private now requires a
-    /// session it can actually run in.
+    /// Drops trips this device has already marked hidden locally.
     static func withoutLocallyHidden(_ trips: [SocialFeedTrip]) -> [SocialFeedTrip] {
         let hidden = TripManager.locallyPrivateTripIds(among: trips.map(\.id))
         guard !hidden.isEmpty else { return trips }
         return trips.filter { !hidden.contains($0.id) }
+    }
+
+    private func filterLocallyHidden(_ items: [SocialFeedTrip]) -> [SocialFeedTrip] {
+        let hidden = hiddenIDsProvider(items.map(\.id), feedType == .discovery)
+        guard !hidden.isEmpty else { return items }
+        return items.filter { !hidden.contains($0.id) }
     }
 
     func removeOptimistically(tripId: UUID) {
@@ -294,74 +349,170 @@ final class SocialFeedStore: ObservableObject {
     }
 
     func loadMoreIfNeeded(currentItem: SocialFeedTrip) async {
-        guard hasMore, !isLoadingMore,
-              let last = trips.last,
-              currentItem.id == last.id else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        await fetchPage(replace: false)
+        guard let last = trips.last, currentItem.id == last.id else { return }
+        await loadMore()
     }
 
-    private func fetchPage(replace: Bool) async {
-        // `type` is sent only for the following feed — old servers ignore
-        // the unknown field, and "all" is their default anyway.
-        let req = SocialFeedRequest(
-            limit: 20, cursor: nextCursor,
-            type: feedType == .following ? FeedType.following.rawValue : nil)
-        // Capture the generation BEFORE the request goes out. refresh() only
-        // cancels `currentTask` — a loadMore in flight when a refresh fires
-        // (pull-to-refresh, the photo-drain reconcile) survives, and landing
-        // its stale page after the refresh replaced `trips` would append
-        // duplicates AND rewind `nextCursor` onto the old cursor chain.
+    /// Continues pagination from `nextCursor` — usable both from `.onAppear` on
+    /// the last card and from an explicit continuation button when local hiding
+    /// emptied the first `maxHiddenSkipHops` pages while `hasMore` is still true.
+    func loadMore() async {
+        // Guard against firing pagination while a refresh is in flight or after
+        // the server snapshot cursor expired (Smart Feed bug fix #2).
+        guard !isLoading, hasMore, !isLoadingMore, !cursorExpired else { return }
         let myGen = refreshGeneration
+        isLoadingMore = true
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.fetchPage(replace: false, generation: myGen)
+        }
+        loadMoreTask = task
+        await task.value
+        if refreshGeneration == myGen {
+            loadMoreTask = nil
+            isLoadingMore = false
+        }
+    }
+
+    private func makeRequest(cursor: String?, includeSeen: Bool) -> SocialFeedRequest {
+        let requestType: String?
+        switch feedType {
+        case .following:
+            requestType = FeedType.following.rawValue
+        case .discovery:
+            requestType = legacyDiscoveryFallback ? nil : FeedType.discovery.rawValue
+        }
+        let seenPayload: [SocialFeedSeenEntry]?
+        if includeSeen && feedType == .discovery && !legacyDiscoveryFallback {
+            let entries = seenEntriesProvider()
+            seenPayload = entries.isEmpty ? nil : entries
+        } else {
+            seenPayload = nil
+        }
+        return SocialFeedRequest(
+            limit: 20,
+            cursor: cursor,
+            type: requestType,
+            seen: seenPayload
+        )
+    }
+
+    private func performFetch(_ req: SocialFeedRequest) async throws -> SocialFeedResponse {
         do {
-            // `requiresAuth: false` for guests so APIClient skips the token
-            // header and the USER_NOT_AUTH retry. Server returns trending
-            // when no viewer is identified.
-            let res: SocialFeedResponse = try await APIClient.shared.post(
-                APIEndpoint.socialFeed, body: req,
-                requiresAuth: AuthService.shared.isSignedIn)
-            try Task.checkCancellation()
-            guard refreshGeneration == myGen else { return }
-            let served = Self.withoutLocallyHidden(res.trips)
-            if replace {
-                trips = served
-            } else {
-                // Id-dedup on append: the trending feed orders by reaction
-                // count but pages by a startDate cursor, so page 2 can
-                // re-serve high-reaction trips already on page 1. Duplicate
-                // ids double the card AND break ForEach identity in FeedView.
-                let known = Set(trips.map(\.id))
-                trips.append(contentsOf: served.filter { !known.contains($0.id) })
+            return try await fetcher(req)
+        } catch let e as APIError {
+            // Backward compatibility: older backend versions only know
+            // "all" / "following" and return VALIDATION_FAILED for "discovery"
+            // on page 1. Only latch fallback AFTER the legacy request succeeds.
+            if case .validationFailed = e,
+               feedType == .discovery,
+               !legacyDiscoveryFallback,
+               req.cursor == nil,
+               req.type == FeedType.discovery.rawValue {
+                let fallbackReq = SocialFeedRequest(
+                    limit: req.limit,
+                    cursor: nil,
+                    type: nil,
+                    seen: nil
+                )
+                let fallbackRes = try await fetcher(fallbackReq)
+                legacyDiscoveryFallback = true
+                return fallbackRes
             }
-            for t in res.trips { knownReactions[t.id] = t.myReaction }
-            nextCursor = res.nextCursor
-            hasMore = res.nextCursor != nil
+            throw e
+        }
+    }
+
+    private func fetchPage(replace: Bool, generation myGen: Int) async {
+        var cursorToRequest: String? = replace ? nil : nextCursor
+        var visitedCursors = Set<String>()
+        if let initialCursor = cursorToRequest {
+            visitedCursors.insert(initialCursor)
+        }
+        var accumulated: [SocialFeedTrip] = []
+        var latestNextCursor: String? = nil
+        var allFetchedForReactions: [SocialFeedTrip] = []
+        let existingIds = replace ? Set<UUID>() : Set(trips.map(\.id))
+        var seenInBatch = existingIds
+        var hops = 0
+
+        do {
+            while true {
+                let req = makeRequest(cursor: cursorToRequest, includeSeen: replace && hops == 0)
+                let res = try await performFetch(req)
+                try Task.checkCancellation()
+                guard refreshGeneration == myGen else { return }
+
+                allFetchedForReactions.append(contentsOf: res.trips)
+                let served = filterLocallyHidden(res.trips)
+                for item in served where !seenInBatch.contains(item.id) {
+                    seenInBatch.insert(item.id)
+                    accumulated.append(item)
+                }
+                latestNextCursor = res.nextCursor
+
+                // Bug fix #3: if local privacy/discovery-mute filtering stripped
+                // every card from this page (or all items were duplicates), keep
+                // paging forward up to `maxHiddenSkipHops` while guarding against
+                // a repeating cursor cycle.
+                let needsContinuation = accumulated.isEmpty
+                    && !res.trips.isEmpty
+                    && latestNextCursor != nil
+                    && hops < maxHiddenSkipHops
+                if needsContinuation, let next = latestNextCursor {
+                    if visitedCursors.contains(next) {
+                        latestNextCursor = nil
+                        break
+                    }
+                    visitedCursors.insert(next)
+                    cursorToRequest = next
+                    hops += 1
+                    continue
+                }
+                break
+            }
+
+            guard refreshGeneration == myGen else { return }
+
+            // Atomic commit of trips + nextCursor + hasMore + cursorExpired.
+            if replace {
+                trips = accumulated
+                cursorExpired = false
+            } else if !accumulated.isEmpty {
+                trips.append(contentsOf: accumulated)
+            }
+            for t in allFetchedForReactions { knownReactions[t.id] = t.myReaction }
+            nextCursor = latestNextCursor
+            hasMore = latestNextCursor != nil
             lastError = nil
             lastLoadedAt = Date()
             coldStartRetries = 0
         } catch is CancellationError {
-            // Superseded by a newer refresh, OR our in-flight fetch was cancelled
-            // by the cold-start token-refresh race — the reported "feed empty on
-            // cold launch until pull-to-refresh". If we're still empty and nothing
-            // newer is running, self-heal with a bounded retry (the guard inside
-            // prevents stomping a refresh the user/system already started).
             scheduleColdStartRetry(replace: replace)
         } catch let e as APIError {
-            // URLSession cancellations surface as APIError.network(-999) — same
-            // cold-start race; recover the same way instead of sitting empty.
+            guard refreshGeneration == myGen else { return }
             if case .network(let urlErr) = e, urlErr.code == .cancelled {
                 scheduleColdStartRetry(replace: replace)
+                return
+            }
+            if case .feedCursorExpired = e {
+                if !replace {
+                    // Snapshot TTL elapsed mid-scroll: preserve loaded cards,
+                    // stop pagination, and surface explicit refresh banner.
+                    cursorExpired = true
+                    hasMore = false
+                    lastError = nil
+                } else {
+                    lastError = e
+                }
                 return
             }
             lastError = e
             socialLog.error("feed fetch failed: \(String(describing: e))")
 
-            // Cold-start self-heal for transient errors (network, 5xx, server
-            // hiccup, 429) — otherwise the feed sits empty until a manual pull.
             let isTransient: Bool
             switch e {
-            case .network: isTransient = true            // non-cancelled (handled above)
+            case .network: isTransient = true
             case .invalidHTTPStatus(let code): isTransient = code >= 500
             case .unknownServer, .tooManyRequests: isTransient = true
             default: isTransient = false
@@ -372,26 +523,20 @@ final class SocialFeedStore: ObservableObject {
         }
     }
 
-    /// Schedule ONE bounded, delayed retry when the FIRST page load left the feed
-    /// EMPTY — covers transient errors AND cancellations. The cold-start
-    /// token-refresh race cancels the in-flight feed fetch (-999), which used to
-    /// leave the feed empty until the user manually pulled. The `currentTask == nil`
-    /// + `trips.isEmpty` re-check at fire time prevents looping or stomping a
-    /// refresh the user/system already started — so a normal pull-to-refresh on a
-    /// populated feed (which also cancels the prior task) never triggers a spurious
-    /// retry, and a freshly-started refresh wins.
     private func scheduleColdStartRetry(replace: Bool) {
-        // Retrying into a dead radio just re-runs the timeout ladder; the
-        // network-restored subscription below is what recovers us.
-        guard !CacheManager.shared.isOffline else { return }
+        guard !isOfflineProvider() else { return }
         guard replace, trips.isEmpty, coldStartRetries < maxColdStartRetries else { return }
         coldStartRetries += 1
         let attempt = coldStartRetries
         let maxAttempts = maxColdStartRetries
-        Task { [weak self] in
+        let mySession = sessionGeneration
+        coldStartRetryTask?.cancel()
+        coldStartRetryTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            guard let self else { return }
-            guard self.currentTask == nil, self.trips.isEmpty else { return }
+            guard !Task.isCancelled, let self else { return }
+            guard self.sessionGeneration == mySession,
+                  self.currentTask == nil,
+                  self.trips.isEmpty else { return }
             socialLog.notice("feed cold-start auto-retry \(attempt)/\(maxAttempts)")
             await self.refresh()
         }
@@ -399,42 +544,58 @@ final class SocialFeedStore: ObservableObject {
 
     // MARK: - Reactions (optimistic)
 
-    func toggleReaction(for tripId: UUID, emoji: String) async {
-        // The trip may have been EVICTED from the cached page-1 while a detail
-        // screen stayed open (every refresh replaces `trips` with a fresh
-        // 20-item first page). The POST must still go out in that case — the
-        // pre-0.6 bug where store-absent trips silently no-oped is exactly
-        // what this fallback fixes. `knownReactions` supplies the last-known
-        // `myReaction` so toggle semantics survive eviction.
-        let idx = trips.firstIndex(where: { $0.id == tripId })
-        let snapshot = idx.map { trips[$0] }
-        // Store copy wins (including its nil); the remembered value only
-        // kicks in for evicted trips. A flattening `??` chain here would
-        // wrongly resurrect a stale remembered reaction when the cached
-        // trip's myReaction is legitimately nil.
-        let current: String?
-        if let snapshot {
-            current = snapshot.myReaction
-        } else {
-            current = knownReactions[tripId] ?? nil
+    private var siblingStore: SocialFeedStore? {
+        if self === Self.shared { return Self.following }
+        if self === Self.following { return Self.shared }
+        return nil
+    }
+
+    private func applyLocalReaction(tripId: UUID, countDelta: Int, myReaction: String?) {
+        if let idx = trips.firstIndex(where: { $0.id == tripId }) {
+            let currentTrip = trips[idx]
+            let updatedCount = max(0, currentTrip.reactionCount + countDelta)
+            trips[idx] = currentTrip.with(reactionCount: updatedCount, myReaction: myReaction)
         }
+        knownReactions[tripId] = myReaction
+    }
+
+    func toggleReaction(
+        for tripId: UUID,
+        emoji: String,
+        currentReactionHint: String?? = nil
+    ) async {
+        let mySession = sessionGeneration
+        let current: String?
+        if let hint = currentReactionHint {
+            current = hint
+        } else if let idx = trips.firstIndex(where: { $0.id == tripId }) {
+            current = trips[idx].myReaction
+        } else if let known = knownReactions[tripId] {
+            current = known
+        } else if let sibling = siblingStore {
+            if let sIdx = sibling.trips.firstIndex(where: { $0.id == tripId }) {
+                current = sibling.trips[sIdx].myReaction
+            } else {
+                current = sibling.knownReactions[tripId] ?? nil
+            }
+        } else {
+            current = nil
+        }
+
         let wasMine = current != nil
         let wasSameEmoji = current == emoji
         let newMine: String? = wasSameEmoji ? nil : emoji
-
-        // Optimistic update (only possible while the trip is still cached)
-        if let idx, let trip = snapshot {
-            let newCount: Int
-            if wasSameEmoji {
-                newCount = max(0, trip.reactionCount - 1)
-            } else if wasMine {
-                newCount = trip.reactionCount
-            } else {
-                newCount = trip.reactionCount + 1
-            }
-            trips[idx] = trip.with(reactionCount: newCount, myReaction: newMine)
+        let countDelta: Int
+        if wasSameEmoji {
+            countDelta = -1
+        } else if wasMine {
+            countDelta = 0
+        } else {
+            countDelta = 1
         }
-        knownReactions[tripId] = newMine
+
+        applyLocalReaction(tripId: tripId, countDelta: countDelta, myReaction: newMine)
+        siblingStore?.applyLocalReaction(tripId: tripId, countDelta: countDelta, myReaction: newMine)
 
         do {
             if wasSameEmoji {
@@ -444,17 +605,14 @@ final class SocialFeedStore: ObservableObject {
                 let _: SocialReactResponse = try await APIClient.shared.post(
                     APIEndpoint.socialReact, body: SocialReactRequest(tripId: tripId, emoji: emoji))
             }
-        } catch {
-            // Revert the optimistic change on failure. Re-find by id — the
-            // captured index can be STALE after the await (`trips` may have
-            // been replaced by a refresh, shrunk by removeOptimistically, or
-            // cleared on sign-out), so `trips[idx]` could trap out-of-range
-            // or stamp the old value over a DIFFERENT trip's slot.
-            if let snapshot,
-               let curIdx = trips.firstIndex(where: { $0.id == tripId }) {
-                trips[curIdx] = snapshot
+            if sessionGeneration == mySession, !wasSameEmoji {
+                FeedSeenTracker.shared.record(tripId: tripId, state: .engaged)
             }
-            knownReactions[tripId] = current
+        } catch {
+            if sessionGeneration == mySession {
+                applyLocalReaction(tripId: tripId, countDelta: -countDelta, myReaction: current)
+                siblingStore?.applyLocalReaction(tripId: tripId, countDelta: -countDelta, myReaction: current)
+            }
             socialLog.error("react toggle failed: \(error.localizedDescription)")
         }
     }
@@ -462,12 +620,29 @@ final class SocialFeedStore: ObservableObject {
     // MARK: - Clear (on sign out)
 
     func clear() {
+        sessionGeneration &+= 1
+        refreshGeneration &+= 1
+        reconcileGeneration &+= 1
+        currentTask?.cancel()
+        currentTask = nil
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
+        reconcileTask?.cancel()
+        reconcileTask = nil
+        coldStartRetryTask?.cancel()
+        coldStartRetryTask = nil
+        pendingPhotoReconcile = false
+        legacyDiscoveryFallback = false
         trips = []
         nextCursor = nil
         hasMore = true
+        cursorExpired = false
+        isLoading = false
+        isLoadingMore = false
         lastError = nil
         lastLoadedAt = nil
         knownReactions = [:]
+        onClearSeen()
     }
 }
 

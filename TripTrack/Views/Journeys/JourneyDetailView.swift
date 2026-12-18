@@ -88,6 +88,7 @@ struct JourneyDetailView: View {
     /// Лист публикации (S5) и подтверждение скрытия — «…» экрана,
     /// зеркало `showPublishSheet`/`unpublishConfirm` у поездки.
     @State private var showPublishSheet = false
+    @State private var showHiddenQuestionForPublish = false
     /// Приватные плечи и число уже публичных, посчитанные ОДИН раз в момент
     /// запроса (`requestPublish`), а не в билдере листа: `privateLegs(in:)` —
     /// полная выборка окна в CoreData, а `publishSheet` пересчитывается на
@@ -130,6 +131,26 @@ struct JourneyDetailView: View {
             .fullScreenCover(isPresented: $isMapFullscreen) { fullscreenMap }
             .sheet(isPresented: $showEdit) { editSheet }
             .sheet(isPresented: $showPublishSheet) { publishSheet }
+            .sheet(isPresented: $showHiddenQuestionForPublish) {
+                HiddenEdgesQuestionSheet(onboarding: false) { metres in
+                    var settings = PrivacySettings.load()
+                    settings.edgeMetres = metres
+                    settings.save()
+                    UserDefaults.standard.set(true, forKey: "privacy.edgeQuestionAnswered")
+                    UserDefaults.standard.set(false, forKey: "privacy.edgeQuestionPendingOnPublish")
+                    showHiddenQuestionForPublish = false
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 260_000_000)
+                        guard let journey else { return }
+                        publishPrivateLegs = manager.privateLegs(in: journey)
+                        publishAlreadyPublic = trips.count - publishPrivateLegs.count
+                        showPublishSheet = true
+                    }
+                }
+                .environmentObject(lang)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
             .sheet(item: $signInPrompt) { action in
                 SignInPromptSheet(action: action)
                     .environmentObject(lang)
@@ -548,6 +569,13 @@ struct JourneyDetailView: View {
         // Окно исчезло синком, пока поповер был открыт — листу нечего
         // показывать, а экран за кадром вот-вот закроется сам.
         guard let journey else { return }
+        if HiddenEdgesQuestionPolicy.shouldAskBeforePublish(
+            pending: UserDefaults.standard.bool(forKey: "privacy.edgeQuestionPendingOnPublish"),
+            answered: UserDefaults.standard.bool(forKey: "privacy.edgeQuestionAnswered")
+        ) {
+            showHiddenQuestionForPublish = true
+            return
+        }
         publishPrivateLegs = manager.privateLegs(in: journey)
         publishAlreadyPublic = trips.count - publishPrivateLegs.count
         showPublishSheet = true
@@ -607,13 +635,18 @@ struct JourneyDetailView: View {
             title: titleText,
             privateLegs: publishPrivateLegs,
             alreadyPublic: publishAlreadyPublic,
-            onConfirm: {
+            onConfirm: { excludeFromDiscovery in
                 // Тост успеха — только после успеха. Единственная ошибка
                 // (`JourneyError.notFound`) значит, что путешествие исчезло,
                 // пока лист был открыт: синком со второго телефона или
                 // удалением здесь же.
                 do {
-                    try manager.publish(id: journeyId, tripManager: mapVM.tripManager)
+                    try manager.publish(
+                        id: journeyId,
+                        tripManager: mapVM.tripManager,
+                        excludeFromDiscovery: excludeFromDiscovery,
+                        confirmedPrivateLegIds: Set(publishPrivateLegs.map(\.id))
+                    )
                 } catch {
                     toastItem = ToastItem(
                         type: .error, message: AppStrings.journeyUnavailable(lang.language))
