@@ -8,7 +8,7 @@ extension AppStrings {
     }
 
     static func rewind2026TitleLive(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026TitleLive", ru: "Твой 2026 на сегодня", en: "Your 2026 so far")
+        tr(l, "rewind2026TitleLive", ru: "Ваш 2026 на сегодня", en: "Your 2026 so far")
     }
 
     static func rewind2026TitleFinal(_ l: LanguageManager.Language) -> String {
@@ -30,12 +30,12 @@ extension AppStrings {
     // MARK: - Slide 1: Cover
 
     static func rewind2026CoverHelloName(_ l: LanguageManager.Language, name: String) -> String {
-        tr(l, "rewind2026CoverHelloName", ru: "{name}, твой 2026", en: "{name}, your 2026")
+        tr(l, "rewind2026CoverHelloName", ru: "{name}, ваш 2026", en: "{name}, your 2026")
             .replacingOccurrences(of: "{name}", with: name)
     }
 
     static func rewind2026CoverHelloAnon(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026CoverHelloAnon", ru: "Твой 2026 в пути", en: "Your 2026 on the road")
+        tr(l, "rewind2026CoverHelloAnon", ru: "Ваш 2026 в пути", en: "Your 2026 on the road")
     }
 
     static func rewind2026CoverSubLive(_ l: LanguageManager.Language) -> String {
@@ -51,7 +51,7 @@ extension AppStrings {
     }
 
     static func rewind2026TapToContinue(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026TapToContinue", ru: "Нажми, чтобы листать", en: "Tap to continue")
+        tr(l, "rewind2026TapToContinue", ru: "Нажмите, чтобы листать", en: "Tap to continue")
     }
 
     // MARK: - Slide 2: Big Numbers & Months
@@ -85,7 +85,7 @@ extension AppStrings {
     }
 
     static func rewind2026MapTitle(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026MapTitle", ru: "Как открывался твой мир", en: "How your map opened up")
+        tr(l, "rewind2026MapTitle", ru: "Как открывался ваш мир", en: "How your map opened up")
     }
 
     static func rewind2026RegionsCount(_ l: LanguageManager.Language) -> String {
@@ -154,7 +154,7 @@ extension AppStrings {
     }
 
     static func rewind2026GiftSubtitle(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026GiftSubtitle", ru: "Эксклюзивный значок для тех, кто был с TripTrack в 2026 году. Уже на твоей полке достижений.", en: "An exclusive badge for everyone who rode with TripTrack in 2026. Already on your shelf.")
+        tr(l, "rewind2026GiftSubtitle", ru: "Эксклюзивный значок для тех, кто был с TripTrack в 2026 году. Уже на вашей полке достижений.", en: "An exclusive badge for everyone who rode with TripTrack in 2026. Already on your shelf.")
     }
 
     static func rewind2026GiftUnlockedPill(_ l: LanguageManager.Language) -> String {

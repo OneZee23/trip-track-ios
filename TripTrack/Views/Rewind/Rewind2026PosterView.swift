@@ -174,7 +174,7 @@ struct Rewind2026PosterCanvas: View {
                         .font(.custom(Rewind2026Theme.pixelFontName, size: 9))
                         .foregroundStyle(.white.opacity(0.55))
                     Spacer()
-                    Text("triptrack.app")
+                    Text("trip-track.app")
                         .font(.inter(11.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                 }

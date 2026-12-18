@@ -253,7 +253,9 @@ struct ContentView: View {
                 showHiddenEdgesQuestion = true
                 return
             }
-            if arguments.contains("-open-privacy-settings") {
+            if arguments.contains("-open-privacy-settings")
+                || arguments.contains("-debug-rewind-2026")
+                || arguments.contains("-debug-winter-theme") {
                 selectedTab = .profile
                 return
             }

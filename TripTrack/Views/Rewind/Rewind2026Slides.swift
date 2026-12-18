@@ -22,7 +22,7 @@ struct Rewind2026CoverSlide: View {
                         .frame(width: 132, height: 132)
                         .blur(radius: 18)
 
-                    Image("PixelCar")
+                    Image(summary.topVehicle?.avatarImageName ?? "PixelCar")
                         .resizable()
                         .interpolation(.none)
                         .scaledToFit()
