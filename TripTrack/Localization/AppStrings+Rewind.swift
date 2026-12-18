@@ -4,7 +4,7 @@ extension AppStrings {
     // MARK: - Rewind 2026 Banner & Entry
 
     static func rewind2026BannerEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026BannerEyebrow", ru: "ИТОГИ ГОДА", en: "YEAR IN REVIEW")
+        tr(l, "rewind2026BannerEyebrow", ru: "Итоги года", en: "Year in review")
     }
 
     static func rewind2026TitleLive(_ l: LanguageManager.Language) -> String {
@@ -43,7 +43,7 @@ extension AppStrings {
     }
 
     static func rewind2026CoverSubFinal(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026CoverSubFinal", ru: "Каждая дорога, поворот и открытый участок", en: "Every road, turn and newly opened stretch")
+        tr(l, "rewind2026CoverSubFinal", ru: "Все ваши поездки и открытые дороги за год", en: "All your drives and open roads from the year")
     }
 
     static func rewind2026CoverSubZero(_ l: LanguageManager.Language) -> String {
@@ -57,7 +57,7 @@ extension AppStrings {
     // MARK: - Slide 2: Big Numbers & Months
 
     static func rewind2026NumbersEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026NumbersEyebrow", ru: "В ДОРОГЕ В 2026", en: "ON THE ROAD IN 2026")
+        tr(l, "rewind2026NumbersEyebrow", ru: "В дороге в 2026", en: "On the road in 2026")
     }
 
     static func rewind2026StatTrips(_ l: LanguageManager.Language) -> String {
@@ -81,7 +81,7 @@ extension AppStrings {
     // MARK: - Slide 3: Geography & 2026 Atlas Timelapse
 
     static func rewind2026MapEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026MapEyebrow", ru: "АТЛАС 2026", en: "2026 ATLAS")
+        tr(l, "rewind2026MapEyebrow", ru: "Атлас 2026", en: "2026 Atlas")
     }
 
     static func rewind2026MapTitle(_ l: LanguageManager.Language) -> String {
@@ -107,7 +107,7 @@ extension AppStrings {
     // MARK: - Slide 4: Highlight Trip, Vehicle & Persona
 
     static func rewind2026HighlightEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026HighlightEyebrow", ru: "ГЛАВНАЯ ДОРОГА", en: "TOP JOURNEY")
+        tr(l, "rewind2026HighlightEyebrow", ru: "Главная дорога", en: "Top journey")
     }
 
     static func rewind2026LongestTripLabel(_ l: LanguageManager.Language) -> String {
@@ -146,7 +146,7 @@ extension AppStrings {
     // MARK: - Slide 5: Gift Badge (Veteran 2026)
 
     static func rewind2026GiftEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026GiftEyebrow", ru: "ПОДАРОК К НОВОМУ ГОДУ", en: "NEW YEAR GIFT")
+        tr(l, "rewind2026GiftEyebrow", ru: "Подарок к Новому году", en: "New Year gift")
     }
 
     static func rewind2026GiftTitle(_ l: LanguageManager.Language) -> String {
@@ -164,11 +164,11 @@ extension AppStrings {
     // MARK: - Slide 6: Heartfelt Thank-You & Community Stats
 
     static func rewind2026ThanksEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026ThanksEyebrow", ru: "СПАСИБО ЗА 2026", en: "THANK YOU FOR 2026")
+        tr(l, "rewind2026ThanksEyebrow", ru: "Спасибо за 2026", en: "Thank you for 2026")
     }
 
     static func rewind2026ThanksTitlePersonal(_ l: LanguageManager.Language, name: String) -> String {
-        tr(l, "rewind2026ThanksTitlePersonal", ru: "Спасибо, {name}!", en: "Thank you, {name}!")
+        tr(l, "rewind2026ThanksTitlePersonal", ru: "Спасибо, {name}", en: "Thank you, {name}")
             .replacingOccurrences(of: "{name}", with: name)
     }
 
@@ -177,12 +177,12 @@ extension AppStrings {
     }
 
     static func rewind2026ThanksBodyWithDate(_ l: LanguageManager.Language, date: String) -> String {
-        tr(l, "rewind2026ThanksBodyWithDate", ru: "С первой поездки {date} вы помогали TripTrack расти — каждый трек, отзыв и идея делали приложение лучше. Делаем TripTrack с душой для таких же влюблённых в дорогу.", en: "Since your first trip on {date}, you helped TripTrack grow — every track, note and idea made it better. Built with care for people who love the road.")
+        tr(l, "rewind2026ThanksBodyWithDate", ru: "Вы с нами с {date}. Ваши поездки, отзывы и идеи напрямую помогли TripTrack вырасти в этом году — спасибо за доверие.", en: "You’ve been with us since {date}. Your drives, notes and feedback directly helped TripTrack grow this year — thank you for your trust.")
             .replacingOccurrences(of: "{date}", with: date)
     }
 
     static func rewind2026ThanksBodyGeneric(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026ThanksBodyGeneric", ru: "Этот год стал для TripTrack по-настоящему большим благодаря вам — вашим поездкам, отзывам и вере в проект. Спасибо, что едете с нами.", en: "This was a huge year for TripTrack because of you — your drives, feedback and trust. Thank you for being on this road with us.")
+        tr(l, "rewind2026ThanksBodyGeneric", ru: "В этом году TripTrack сильно вырос благодаря вам — вашим поездкам, отзывам и поддержке. Спасибо, что пользуетесь приложением.", en: "TripTrack grew a lot this year because of you — your drives, feedback and support. Thank you for using the app.")
     }
 
     static func rewind2026CommunityHeading(_ l: LanguageManager.Language) -> String {
@@ -201,7 +201,7 @@ extension AppStrings {
     // MARK: - Slide 7: 2027 Roadmap
 
     static func rewind2026PlansEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026PlansEyebrow", ru: "ЧТО ДАЛЬШЕ", en: "WHAT'S NEXT")
+        tr(l, "rewind2026PlansEyebrow", ru: "Что дальше", en: "What’s next")
     }
 
     static func rewind2026PlansTitle(_ l: LanguageManager.Language) -> String {
@@ -243,7 +243,7 @@ extension AppStrings {
     // MARK: - Slide 8: Poster Studio & Outro
 
     static func rewind2026ShareEyebrow(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026ShareEyebrow", ru: "ПОДЕЛИТЬСЯ ИТОГАМИ", en: "SHARE YOUR YEAR")
+        tr(l, "rewind2026ShareEyebrow", ru: "Поделиться итогами", en: "Share your year")
     }
 
     static func rewind2026PosterTitle(_ l: LanguageManager.Language) -> String {
@@ -263,11 +263,11 @@ extension AppStrings {
     }
 
     static func rewind2026RateButton(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026RateButton", ru: "Оценить TripTrack", en: "Rate TripTrack")
+        tr(l, "rewind2026RateButton", ru: "Оценить", en: "Rate")
     }
 
     static func rewind2026SupportButton(_ l: LanguageManager.Language) -> String {
-        tr(l, "rewind2026SupportButton", ru: "Поддержать в 2027", en: "Support in 2027")
+        tr(l, "rewind2026SupportButton", ru: "Поддержать", en: "Support")
     }
 
     static func rewind2026HappyNewYear(_ l: LanguageManager.Language) -> String {

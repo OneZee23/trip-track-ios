@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Full-screen Spotify-Wrapped-style Stories experience for TripTrack 2026.
+/// Full-screen Rewind 2026 road-journal experience.
 ///
-/// Supports tap left/right navigation, hold-to-pause, swipe-down to dismiss,
-/// automatic Veteran 2026 badge unlock on the gift slide, direct 2026 Atlas
-/// Fog Timelapse + 9:16 MP4 export launch, and shareable 2026 posters.
+/// Alternates TripTrack's two authentic materials — Night Navy (`#0C1122`) for
+/// 16-bit pixel-art vignettes & maps, and Archival Warm Paper (`#F4EFE6`) for
+/// Swiss odometer figures, thank-you letter, 2027 roadmap, and share studio.
 struct Rewind2026View: View {
     let summary: Rewind2026Summary
     let tripManager: TripManager
@@ -14,7 +14,7 @@ struct Rewind2026View: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
-    private enum SlideKind: Hashable {
+    enum SlideKind: Hashable {
         case cover
         case numbers
         case atlas
@@ -23,6 +23,15 @@ struct Rewind2026View: View {
         case thanks
         case plans2027
         case share
+
+        var surface: Rewind2026Theme.Surface {
+            switch self {
+            case .cover, .atlas, .highlight, .gift:
+                return .nightNavy
+            case .numbers, .thanks, .plans2027, .share:
+                return .warmPaper
+            }
+        }
     }
 
     @State private var currentIndex = 0
@@ -54,6 +63,10 @@ struct Rewind2026View: View {
         slides[max(0, min(currentIndex, slides.count - 1))]
     }
 
+    private var activeSurface: Rewind2026Theme.Surface {
+        activeSlide.surface
+    }
+
     /// Pause auto-advance on interactive slides (Atlas Timelapse, Plans, Share) or under VoiceOver / Reduce Motion.
     private var shouldAutoAdvance: Bool {
         guard !isHolding, !showTimelapse2026, !showTipJar, !reduceMotion, !voiceOverEnabled else {
@@ -69,13 +82,11 @@ struct Rewind2026View: View {
 
     var body: some View {
         ZStack {
-            Rewind2026Theme.gradient(for: currentIndex)
+            activeSurface.background
                 .ignoresSafeArea()
-                .animation(.easeInOut(duration: 0.45), value: currentIndex)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: activeSurface)
 
-            RewindSnowBackdrop(flakeCount: 34, warmGlow: true)
-
-            // Tap zones behind interactive buttons (left 30% back, right 70% next)
+            // Tap zones behind interactive controls (left 30% back, right 70% next)
             GeometryReader { geo in
                 Color.clear
                     .contentShape(Rectangle())
@@ -94,7 +105,7 @@ struct Rewind2026View: View {
 
             VStack(spacing: 0) {
                 topBar
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 18)
                     .padding(.top, 10)
 
                 slideContent(activeSlide)
@@ -115,14 +126,14 @@ struct Rewind2026View: View {
                     if value.translation.height > 120 {
                         dismiss()
                     } else {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
                             dragOffset = 0
                         }
                     }
                 }
         )
         .statusBarHidden(false)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(activeSurface.preferredScheme)
         .task(id: currentIndex) {
             slideProgress = 0
             if activeSlide == .gift {
@@ -164,17 +175,18 @@ struct Rewind2026View: View {
             RewindProgressBar(
                 count: slides.count,
                 currentIndex: currentIndex,
-                progress: shouldAutoAdvance ? slideProgress : 1.0
+                progress: shouldAutoAdvance ? slideProgress : 1.0,
+                surface: activeSurface
             )
 
-            HStack {
+            HStack(alignment: .center) {
                 HStack(spacing: 6) {
                     Text("TRIPTRACK")
-                        .font(.custom(Rewind2026Theme.pixelFontName, size: 9.5))
-                        .foregroundStyle(AppTheme.accent)
+                        .font(.custom(Rewind2026Theme.pixelFontName, size: 9))
+                        .foregroundStyle(activeSurface.ink)
                     Text("2026")
                         .font(.inter(12, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(activeSurface.accent)
                 }
 
                 Spacer()
@@ -184,10 +196,12 @@ struct Rewind2026View: View {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(activeSurface.ink)
                         .frame(width: 34, height: 34)
-                        .background(Color.white.opacity(0.14), in: Circle())
+                        .background(activeSurface.ink.opacity(0.08), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("rewind_2026_close")
@@ -226,7 +240,7 @@ struct Rewind2026View: View {
     private func goNext() {
         if currentIndex < slides.count - 1 {
             Haptics.selection()
-            withAnimation(.easeInOut(duration: 0.22)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
                 currentIndex += 1
                 slideProgress = 0
             }
@@ -236,7 +250,7 @@ struct Rewind2026View: View {
     private func goBack() {
         if currentIndex > 0 {
             Haptics.selection()
-            withAnimation(.easeInOut(duration: 0.22)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
                 currentIndex -= 1
                 slideProgress = 0
             }

@@ -1,4 +1,5 @@
 import CoreLocation
+import SwiftUI
 import XCTest
 @testable import TripTrack
 
@@ -134,6 +135,125 @@ final class Rewind2026Tests: XCTestCase {
         XCTAssertLessThan(Rewind2026CommunityStats.earthLaps, 3.0)
     }
 
+    @MainActor
+    func testPosterCanvasRendersExpectedPixelDimensions() {
+        let car = Vehicle(name: "VW Polo", type: .car)
+        let trips: [Trip] = [
+            makeTrip(date: makeDate(year: 2026, month: 3, day: 12, hour: 23), metres: 145_000, region: "Краснодарский край", vehicleId: car.id, coord: (45.03, 38.97)),
+            makeTrip(date: makeDate(year: 2026, month: 6, day: 15, hour: 10), metres: 420_000, region: "Республика Адыгея", vehicleId: car.id, coord: (44.60, 40.10)),
+            makeTrip(date: makeDate(year: 2026, month: 8, day: 1, hour: 15), metres: 680_000, region: "Крым", vehicleId: car.id, coord: (44.49, 34.16), title: "Краснодар — Ялта"),
+            makeTrip(date: makeDate(year: 2026, month: 8, day: 2, hour: 9), metres: 310_000, region: "Краснодарский край", vehicleId: car.id, coord: (44.61, 33.52)),
+            makeTrip(date: makeDate(year: 2026, month: 10, day: 20, hour: 18), metres: 290_000, region: "Ростовская область", vehicleId: car.id, coord: (47.23, 39.72)),
+            makeTrip(date: makeDate(year: 2026, month: 12, day: 14, hour: 22), metres: 510_000, region: "Краснодарский край", vehicleId: car.id, coord: (43.58, 39.72)),
+        ]
+        let summary = Rewind2026Summary.build(
+            trips: trips,
+            vehicles: [car],
+            displayName: "Никита",
+            homeZone: nil,
+            now: makeDate(year: 2026, month: 12, day: 18),
+            calendar: utcCalendar,
+            countryCode: { _ in "RU" }
+        )
+
+        for edition in RewindPosterEdition.allCases {
+            for format in RewindPosterFormat.allCases {
+                let canvas = Rewind2026PosterCanvas(
+                    summary: summary,
+                    format: format,
+                    unit: .km,
+                    language: .ru,
+                    edition: edition
+                )
+                .frame(width: format.renderSize.width, height: format.renderSize.height)
+
+                let renderer = ImageRenderer(content: canvas)
+                renderer.scale = 3.0
+                let image = renderer.uiImage
+                XCTAssertNotNil(image, "Failed to render poster for \(edition.rawValue) \(format.rawValue)")
+                if let cg = image?.cgImage {
+                    XCTAssertEqual(cg.width, Int(format.renderSize.width * 3))
+                    XCTAssertEqual(cg.height, Int(format.renderSize.height * 3))
+                }
+                if let dir = ProcessInfo.processInfo.environment["REWIND_PREVIEW_DIR"],
+                   let data = image?.pngData() {
+                    let url = URL(fileURLWithPath: dir).appendingPathComponent("poster_\(edition.rawValue)_\(format.rawValue).png")
+                    try? data.write(to: url)
+                }
+            }
+        }
+
+        if let dir = ProcessInfo.processInfo.environment["REWIND_PREVIEW_DIR"] {
+            let lang = LanguageManager()
+            let prevLang = lang.language
+            lang.language = .ru
+            defer { lang.language = prevLang }
+
+            func framedSlide(_ index: Int, surface: Rewind2026Theme.Surface, @ViewBuilder content: () -> some View) -> AnyView {
+                AnyView(
+                    VStack(spacing: 0) {
+                        VStack(spacing: 12) {
+                            RewindProgressBar(count: 8, currentIndex: index, progress: 0.65, surface: surface)
+                            HStack {
+                                HStack(spacing: 6) {
+                                    Text("TRIPTRACK")
+                                        .font(.custom(Rewind2026Theme.pixelFontName, size: 9))
+                                        .foregroundStyle(surface.ink)
+                                    Text("2026")
+                                        .font(.inter(12, weight: .bold).monospacedDigit())
+                                        .foregroundStyle(surface.accent)
+                                }
+                                Spacer()
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(surface.ink)
+                                    .frame(width: 34, height: 34)
+                                    .background(surface.ink.opacity(0.08), in: Circle())
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 16)
+
+                        content()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(width: 393, height: 852)
+                    .background(surface.background)
+                )
+            }
+
+            let slides: [(String, AnyView)] = [
+                ("00_banner", AnyView(
+                    VStack(spacing: 16) {
+                        Rewind2026BannerCard(summary: summary, onTap: {})
+                        Rewind2026StatsRow(isFinalized: false, onTap: {})
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .padding(16)
+                    .background(Color(red: 248 / 255, green: 246 / 255, blue: 242 / 255))
+                    .frame(width: 393)
+                )),
+                ("01_cover", framedSlide(0, surface: .nightNavy) { Rewind2026CoverSlide(summary: summary, animateEntrance: false) }),
+                ("02_numbers", framedSlide(1, surface: .warmPaper) { Rewind2026NumbersSlide(summary: summary, animateEntrance: false) }),
+                ("03_atlas", framedSlide(2, surface: .nightNavy) { Rewind2026AtlasSlide(summary: summary, onOpenTimelapse: {}, animateEntrance: false) }),
+                ("04_highlight", framedSlide(3, surface: .nightNavy) { Rewind2026HighlightSlide(summary: summary, animateEntrance: false) }),
+                ("05_gift", framedSlide(4, surface: .nightNavy) { Rewind2026GiftSlide(animateEntrance: false) }),
+                ("06_thanks", framedSlide(5, surface: .warmPaper) { Rewind2026ThanksSlide(summary: summary, animateEntrance: false) }),
+                ("07_plans2027", framedSlide(6, surface: .warmPaper) { Rewind2026Plans2027Slide(animateEntrance: false) }),
+                ("08_share", framedSlide(7, surface: .warmPaper) { Rewind2026ShareSlide(summary: summary, onOpenTipJar: {}, onDone: {}) }),
+            ]
+            for (name, view) in slides {
+                let r = ImageRenderer(content: view.environmentObject(lang))
+                r.scale = 2.0
+                if let data = r.uiImage?.pngData() {
+                    try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+                }
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private func makeTrip(
@@ -143,7 +263,8 @@ final class Rewind2026Tests: XCTestCase {
         vehicleId: UUID? = nil,
         isTransfer: Bool = false,
         confirmation: TripConfirmation = .confirmed,
-        coord: (Double, Double)? = nil
+        coord: (Double, Double)? = nil,
+        title: String? = nil
     ) -> Trip {
         let points: [TrackPoint] = coord.map { c in
             [
@@ -159,6 +280,8 @@ final class Rewind2026Tests: XCTestCase {
             maxSpeed: 25,
             averageSpeed: 15,
             trackPoints: points,
+            title: title,
+            titleIsCustom: title != nil,
             fuelUsed: 0,
             elevation: 0,
             region: region,

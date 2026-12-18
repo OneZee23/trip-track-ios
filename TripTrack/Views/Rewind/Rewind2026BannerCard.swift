@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Prominent New Year / Rewind 2026 entry card on the «Я» tab (Dec 15 – Jan 31).
+/// Seasonal Rewind 2026 entry card on the «Я» tab (Dec 15 – Jan 31).
 ///
-/// Standalone nominal `View` (never a helper method on `ProfileView`) to keep
-/// SwiftUI type-checking fast and isolated.
+/// Built in TripTrack's own Night Navy (`#0C1122`) material with the bespoke
+/// Winter Highway pixel-art vignette so it reads as a true sibling to
+/// `ProfileRoadScene` directly above it.
 struct Rewind2026BannerCard: View {
     let summary: Rewind2026Summary
     let onTap: () -> Void
@@ -32,88 +33,51 @@ struct Rewind2026BannerCard: View {
             Haptics.tap()
             onTap()
         } label: {
-            ZStack(alignment: .trailing) {
-                // Midnight snowy gradient backdrop
-                LinearGradient(
-                    colors: [
-                        Color(red: 14/255, green: 21/255, blue: 39/255),
-                        Color(red: 28/255, green: 34/255, blue: 58/255),
-                        Color(red: 46/255, green: 28/255, blue: 34/255),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("2026")
+                        .font(.custom(Rewind2026Theme.pixelFontName, size: 10))
+                        .foregroundStyle(Rewind2026Theme.nightAccent)
 
-                // Subtle pixel snowflakes painted directly on the card
-                Canvas { context, size in
-                    let points: [(Double, Double, CGFloat, Double)] = [
-                        (0.14, 0.22, 2, 0.35), (0.32, 0.16, 3, 0.45),
-                        (0.56, 0.26, 2, 0.30), (0.72, 0.18, 2, 0.50),
-                        (0.84, 0.30, 3, 0.40), (0.91, 0.68, 2, 0.32),
-                        (0.65, 0.78, 2, 0.28), (0.24, 0.80, 2, 0.22),
-                    ]
-                    for (rx, ry, s, a) in points {
-                        let rect = CGRect(x: floor(size.width * rx), y: floor(size.height * ry), width: s, height: s)
-                        context.fill(Path(rect), with: .color(.white.opacity(a)))
-                    }
+                    Text(titleText)
+                        .font(.inter(18, weight: .bold))
+                        .tracking(-0.3)
+                        .foregroundStyle(Rewind2026Theme.navyInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    Text(subtitleText)
+                        .font(.inter(13.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Rewind2026Theme.navyMuted)
+                        .lineLimit(1)
                 }
-                .allowsHitTesting(false)
+                .padding(.vertical, 16)
+                .padding(.leading, 18)
 
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Text("2026")
-                                .font(.custom(Rewind2026Theme.pixelFontName, size: 10))
-                                .foregroundStyle(AppTheme.accent)
-                            Text("·")
-                                .font(.inter(11, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.4))
-                            Text(AppStrings.rewind2026BannerEyebrow(lang.language))
-                                .font(.inter(10.5, weight: .bold))
-                                .tracking(1.1)
-                                .foregroundStyle(Rewind2026Theme.iceBlue)
-                        }
+                Spacer(minLength: 4)
 
-                        Text(titleText)
-                            .font(.inter(18, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-
-                        Text(subtitleText)
-                            .font(.inter(13, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.76))
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    HStack(spacing: 4) {
-                        Text(AppStrings.rewind2026BannerOpen(lang.language))
-                            .font(.inter(12.5, weight: .bold))
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(AppTheme.accent, in: Capsule())
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 15)
+                // Seamless pixel-art Winter Highway vignette on identical #0C1122 ground
+                Image(Rewind2026Theme.Art.winterHighway)
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFill()
+                    .frame(width: 112, height: 102)
+                    .clipped()
+                    .padding(.trailing, 4)
             }
+            .background(Rewind2026Theme.navyBg)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                    .strokeBorder(Rewind2026Theme.navyRule, lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.16), radius: 12, y: 4)
         }
         .buttonStyle(PressableCardStyle())
         .accessibilityIdentifier("rewind_2026_banner")
     }
 }
 
-/// Compact permanent Rewind 2026 entry row inside «Статистика».
+/// Permanent compact Rewind 2026 entry row inside «Статистика».
 struct Rewind2026StatsRow: View {
     let isFinalized: Bool
     let onTap: () -> Void
@@ -130,27 +94,20 @@ struct Rewind2026StatsRow: View {
             onTap()
         } label: {
             HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Rewind2026Theme.midnightTop, Color(red: 44/255, green: 30/255, blue: 42/255)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 42, height: 42)
-                    Text("26")
-                        .font(.custom(Rewind2026Theme.pixelFontName, size: 12))
-                        .foregroundStyle(AppTheme.accent)
-                }
+                Image(Rewind2026Theme.Art.winterHighway)
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFill()
+                    .frame(width: 46, height: 46)
+                    .background(Rewind2026Theme.navyBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isFinalized ? AppStrings.rewind2026TitleFinal(l) : AppStrings.rewind2026TitleLive(l))
-                        .font(.inter(15, weight: .semibold))
+                        .font(.inter(15.5, weight: .bold))
                         .foregroundStyle(c.text)
                     Text(AppStrings.rewind2026StatsRowSub(l))
-                        .font(.inter(12.5))
+                        .font(.inter(12.5, weight: .medium))
                         .foregroundStyle(c.textSecondary)
                         .lineLimit(1)
                 }
@@ -161,10 +118,10 @@ struct Rewind2026StatsRow: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(c.textTertiary)
             }
-            .padding(12)
-            .surfaceCard(cornerRadius: 16)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressableCardStyle())
-        .accessibilityIdentifier("stats_rewind_2026_row")
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("rewind_2026_stats_row")
     }
 }
