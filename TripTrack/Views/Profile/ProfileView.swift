@@ -220,6 +220,7 @@ struct ProfileView: View {
     @ObservedObject private var coverPhotos = ProfilePhotoStore.shared
     @FocusState private var historySearchFocused: Bool
     @State private var showsProfileSections = false
+    @State private var showRewind2026 = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Which awards are earned — the one thing `AchievementDetailView` needs
     /// that a badge id cannot carry. Resolved by the award destinations
@@ -396,6 +397,19 @@ struct ProfileView: View {
                             visibilityNoticeCard(c)
                                 .padding(.horizontal, 16)
                                 .padding(.bottom, 12)
+                        }
+
+                        if WinterSeason.showsRewind2026Banner(), agg != nil {
+                            Rewind2026BannerCard(
+                                summary: Rewind2026Summary.build(
+                                    trips: allTrips,
+                                    vehicles: settings.vehicles,
+                                    displayName: auth.userName
+                                ),
+                                onTap: { showRewind2026 = true }
+                            )
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 12)
                         }
 
                         profileSections(c)
@@ -719,13 +733,28 @@ struct ProfileView: View {
         .task {
             let arguments = ProcessInfo.processInfo.arguments
             let opensPrivacy = arguments.contains("-open-privacy-settings")
-            guard opensPrivacy || arguments.contains("-open-settings") else { return }
+            let opensSettings = arguments.contains("-open-settings")
+            let opensRewind = arguments.contains("-debug-rewind-2026")
+            guard opensPrivacy || opensSettings || opensRewind else { return }
             // Стек собирается первым кадром; путь, выставленный раньше,
             // SwiftUI молча теряет.
             try? await Task.sleep(for: .milliseconds(300))
-            if opensPrivacy { openPrivacySettings() } else { openSettings() }
+            if opensPrivacy { openPrivacySettings() }
+            else if opensSettings { openSettings() }
+            else if opensRewind { showRewind2026 = true }
         }
 #endif
+        .fullScreenCover(isPresented: $showRewind2026) {
+            Rewind2026View(
+                summary: Rewind2026Summary.build(
+                    trips: allTrips,
+                    vehicles: settings.vehicles,
+                    displayName: auth.userName
+                ),
+                tripManager: mapVM.tripManager
+            )
+            .environmentObject(lang)
+        }
         .sheet(isPresented: $showNameEditor) {
             NameEditorSheet(
                 initialName: auth.userName ?? "",

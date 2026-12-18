@@ -60,6 +60,8 @@ struct StatsScreenView: View {
     /// защита от второго нажатия.
     @State private var loadingRecordId: String?
     @State private var toastItem: ToastItem?
+    @State private var localTrips: [Trip] = []
+    @State private var showRewind2026 = false
 
     var body: some View {
         let c = AppTheme.colors(for: scheme)
@@ -67,6 +69,11 @@ struct StatsScreenView: View {
 
         ScrollView {
             VStack(spacing: 10) {
+                if !isRemote, agg != nil, WinterSeason.isRewind2026Available() {
+                    Rewind2026StatsRow(isFinalized: WinterSeason.isRewind2026Finalized()) {
+                        showRewind2026 = true
+                    }
+                }
                 if agg == nil, isRemote {
                     // До двадцати последовательных страниц: пустой экран всё
                     // это время выглядит как сломанный. Карта показывает
@@ -120,6 +127,17 @@ struct StatsScreenView: View {
                     social: trip
                 )
             }
+        }
+        .fullScreenCover(isPresented: $showRewind2026) {
+            Rewind2026View(
+                summary: Rewind2026Summary.build(
+                    trips: localTrips,
+                    vehicles: SettingsManager.shared.vehicles,
+                    displayName: AuthService.shared.userName
+                ),
+                tripManager: tripManager
+            )
+            .environmentObject(lang)
         }
         .toast(item: $toastItem)
         // Имя экрана — на МАРКЕРЕ, а не на корне (то же правило, что у
@@ -1187,6 +1205,7 @@ struct StatsScreenView: View {
             )
         }.value
         guard !Task.isCancelled, generation == loadGeneration else { return }
+        localTrips = isRemote ? [] : trips
         agg = computed
         // Park on the newest month that holds a trip, not on an empty «now».
         if let last = computed.lastTripDate { anchor = last }
