@@ -258,10 +258,20 @@ extension Badge {
     /// пересчёт статистики стирал бы их с полки. Список явный, а не «все с
     /// `false`»: значок с недописанным правилом должен падать, а не тихо
     /// попадать в эту компанию.
-    static let externallyUnlockedIds: Set<String> = [
+    /// Значки находок (загадки, рубежи, секреты) — скрытые значки исследования.
+    static let discoveryBadgeIds: Set<String> = [
         "riddle_first", "riddle_10", "milestone_border", "milestone_2000",
-        "secret_komsomolsky", "veteran_2026"
+        "secret_komsomolsky"
     ]
+
+    /// Событийные и сезонные подарки (например, годовой Rewind / награда сервера).
+    static let eventGiftBadgeIds: Set<String> = [
+        "veteran_2026"
+    ]
+
+    /// Все значки, которые открывает НЕ статистика поездок, а `BadgeManager.unlock(id:)`
+    /// (или сервер). `unlockedBadges(for:)` обязан сохранять их при пересчёте.
+    static let externallyUnlockedIds: Set<String> = discoveryBadgeIds.union(eventGiftBadgeIds)
 
     // MARK: - Special (Hidden)
 

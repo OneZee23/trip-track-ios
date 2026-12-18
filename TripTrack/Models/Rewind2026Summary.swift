@@ -299,21 +299,14 @@ struct Rewind2026Summary: Equatable {
             sections: trip.hiddenParts?.sections ?? [],
             zone: homeZone
         )
-        let hasTrack = !trip.trackPoints.isEmpty
         for photo in trip.photos {
-            let coord = photo.exifCoordinate
-            if hasTrack {
-                if HiddenPartsResolver.photoIsHidden(
-                    capturedAt: photo.capturedAt,
-                    coordinate: coord,
-                    resolution: resolution,
-                    points: trip.trackPoints,
-                    zone: homeZone
-                ) { continue }
-            } else if let coord, let homeZone,
-                      PrivacyZone.hides(coord, centre: homeZone.centre, radius: homeZone.radius) {
-                continue
-            }
+            if HiddenPartsResolver.photoIsHidden(
+                capturedAt: photo.capturedAt,
+                coordinate: photo.exifCoordinate,
+                resolution: resolution,
+                points: trip.trackPoints,
+                zone: homeZone
+            ) { continue }
             if PhotoStorageService.localFileExists(filename: photo.filename) {
                 return photo.filename
             }

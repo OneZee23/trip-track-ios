@@ -450,7 +450,7 @@ final class DiscoveryProcessorTests: XCTestCase {
     /// Скрытые все пять: находка перестаёт быть находкой, если показать её
     /// списком заранее.
     func testDiscoveryBadgesAreHiddenExplorationBadges() {
-        for id in Badge.externallyUnlockedIds {
+        for id in Badge.discoveryBadgeIds {
             guard let badge = Badge.all.first(where: { $0.id == id }) else {
                 return XCTFail("значка \(id) нет в каталоге")
             }

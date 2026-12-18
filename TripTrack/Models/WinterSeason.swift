@@ -67,6 +67,10 @@ enum WinterSeason {
     }
 
     private static func isUITestLaunch(_ arguments: [String]) -> Bool {
-        arguments.contains("-ui-testing") || arguments.contains(where: { $0.hasPrefix("-seed-") })
+        #if DEBUG
+        return arguments.contains("-ui-testing") || arguments.contains(where: { $0.hasPrefix("-seed-") })
+        #else
+        return false
+        #endif
     }
 }
