@@ -46,7 +46,7 @@ final class Rewind2026NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["rewind_2026_share_button"].firstMatch.waitForExistence(timeout: 8))
         shot("studio")
         tap("rewind_warmPaper")
-        let square = app.segmentedControls.buttons["1:1"].firstMatch
+        let square = app.buttons["rewind_format_square1x1"].firstMatch
         XCTAssertTrue(square.waitForExistence(timeout: 5))
         square.tap()
         XCTAssertTrue(square.isSelected)

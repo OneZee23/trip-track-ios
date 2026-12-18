@@ -347,8 +347,8 @@ enum DebugMapSeed {
                         longitude: point.longitude + cos(phase * 1.3) * 0.00008
                     )
                 }
-            let start = Calendar.current.date(
-                byAdding: .day, value: -(route.daysAgo + pass * 2), to: referenceDate) ?? referenceDate
+            let days = route.daysAgo + pass * 2
+            let start = Calendar.current.date(byAdding: .day, value: -days, to: referenceDate) ?? referenceDate
             let seconds = Double(coordinates.count) * 24
 
             let trip = TripEntity(context: context)

@@ -118,13 +118,22 @@ struct Rewind2026ShareSlide: View {
     @Environment(\.distanceUnit) private var distanceUnit
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var plusAccess = PlusAccess.shared
-    @State private var format: RewindPosterFormat = .story9x16
-    @State private var edition: RewindPosterEdition = .nightNavy
+    @State private var format: RewindPosterFormat
+    @State private var edition: RewindPosterEdition
     @State private var privateChoice: Bool?
     @State private var shared: ShareItem?
     @State private var showTipJar = false
     @State private var saving = false
     @State private var toast: ToastItem?
+
+    init(
+        summary: Rewind2026Summary, format: RewindPosterFormat = .story9x16,
+        edition: RewindPosterEdition = .nightNavy
+    ) {
+        self.summary = summary
+        _format = State(initialValue: format)
+        _edition = State(initialValue: edition)
+    }
 
     private struct ShareItem: Identifiable {
         let id = UUID()
@@ -224,12 +233,35 @@ struct Rewind2026ShareSlide: View {
     private func options(_ l: LanguageManager.Language) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 12) {
-                Picker(AppStrings.sharePosterPoster(l), selection: $format) {
+                // The studio is always light, even when presented from a dark Atlas.
+                // Keep both label colours explicit across the sheet's appearance change.
+                HStack(spacing: 0) {
                     ForEach(RewindPosterFormat.allCases) { option in
-                        Text(verbatim: option.label).tag(option)
+                        let selected = option == format
+                        Button {
+                            guard !selected else { return }
+                            Haptics.selection()
+                            format = option
+                        } label: {
+                            Text(verbatim: option.label)
+                                .font(.inter(15, weight: .bold).monospacedDigit())
+                                .foregroundStyle(selected ? Color.white : Rewind2026Theme.Surface.warmPaper.ink)
+                                .frame(maxWidth: .infinity, minHeight: 38)
+                                .background(
+                                    selected ? Rewind2026Theme.Surface.warmPaper.ink : Color.clear, in: Capsule()
+                                )
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("rewind_format_\(option.rawValue)")
                     }
                 }
-                .pickerStyle(.segmented)
+                .padding(.horizontal, 3)
+                .background(Rewind2026Theme.Surface.warmPaper.ink.opacity(0.08), in: Capsule())
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(AppStrings.sharePosterPoster(l))
                 ForEach(RewindPosterEdition.allCases) { choice in
                     Button {
                         Haptics.selection()

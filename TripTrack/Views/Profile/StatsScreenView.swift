@@ -128,8 +128,10 @@ struct StatsScreenView: View {
             }
         }
         .fullScreenCover(isPresented: $showRewind2026) {
-            Rewind2026View(tripManager: tripManager, vehicles: SettingsManager.shared.vehicles,
-                           displayName: AuthService.shared.userName)
+            Rewind2026View(
+                tripManager: tripManager, vehicles: SettingsManager.shared.vehicles,
+                displayName: AuthService.shared.userName
+            )
             .environmentObject(lang)
         }
         .toast(item: $toastItem)

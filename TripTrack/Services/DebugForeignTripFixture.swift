@@ -57,17 +57,7 @@ enum DebugForeignTripFixture {
         return args[i + 1]
     }
 
-    /// Preview points and kilometres of each trip of the heaviest real public
-    /// map, read as counts only on 13 Oct 2026.
-    static let realShape: [(points: Int, km: Double)] = [
-        (7405, 1592), (6896, 1618), (5026, 1132), (4406, 1144), (3989, 873), (3934, 629),
-        (3322, 689), (3267, 770), (3223, 637), (3111, 781), (3080, 549), (3059, 571),
-        (2836, 863), (2828, 853), (2792, 639), (2733, 825), (2713, 572), (2618, 631),
-        (2570, 424), (2558, 638), (2537, 555), (2507, 552), (2006, 552), (1900, 253),
-        (1733, 592), (1687, 336), (1585, 386), (1578, 445), (1485, 659), (1480, 340),
-        (1426, 653), (1352, 359), (1311, 609), (1236, 401), (1227, 277), (1150, 278),
-        (1075, 599), (995, 274), (827, 123), (772, 405), (732, 277), (471, 142), (359, 94),
-    ]
+    static let realShape = DebugAtlasLoadProfile.realShape
 
     private static func publicTrips() -> [[String: Any]] {
         let iso = ISO8601DateFormatter()
@@ -344,5 +334,23 @@ private final class ForeignTripURLProtocol: URLProtocol {
     }
 
     override func stopLoading() { work?.cancel() }
+}
+#endif
+
+#if DEBUG
+/// Only counts are shared with physical-device layout tests. Networking and
+/// the mock social profile above remain simulator-only.
+enum DebugAtlasLoadProfile {
+    /// Preview points and kilometres of each trip of the heaviest real public
+    /// map, read as counts only on 13 Oct 2026.
+    static let realShape: [(points: Int, km: Double)] = [
+        (7405, 1592), (6896, 1618), (5026, 1132), (4406, 1144), (3989, 873), (3934, 629),
+        (3322, 689), (3267, 770), (3223, 637), (3111, 781), (3080, 549), (3059, 571),
+        (2836, 863), (2828, 853), (2792, 639), (2733, 825), (2713, 572), (2618, 631),
+        (2570, 424), (2558, 638), (2537, 555), (2507, 552), (2006, 552), (1900, 253),
+        (1733, 592), (1687, 336), (1585, 386), (1578, 445), (1485, 659), (1480, 340),
+        (1426, 653), (1352, 359), (1311, 609), (1236, 401), (1227, 277), (1150, 278),
+        (1075, 599), (995, 274), (827, 123), (772, 405), (732, 277), (471, 142), (359, 94),
+    ]
 }
 #endif

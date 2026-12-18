@@ -230,7 +230,7 @@ final class Rewind2026Tests: XCTestCase {
                 let image = try XCTUnwrap(renderer.uiImage)
                 XCTAssertEqual(image.cgImage?.width, 1080)
                 XCTAssertEqual(image.cgImage?.height, Int(format.renderSize.height * 3))
-                try save(image, as: "poster_\(edition.rawValue)_\(format.rawValue)")
+                try saveRewindImage(image, as: "poster_\(edition.rawValue)_\(format.rawValue)")
             }
         }
     }
@@ -258,7 +258,7 @@ final class Rewind2026Tests: XCTestCase {
                 let image = try XCTUnwrap(renderer.uiImage)
                 XCTAssertEqual(image.size, CGSize(width: width, height: height))
                 try assertHasContent(image, name: "\(language.rawValue)_\(slide.rawValue)")
-                try save(image, as: "\(language.rawValue)_\(slide.rawValue)")
+                try saveRewindImage(image, as: "\(language.rawValue)_\(slide.rawValue)")
             }
         }
     }
@@ -278,12 +278,6 @@ final class Rewind2026Tests: XCTestCase {
         let data = try XCTUnwrap(context.data?.assumingMemoryBound(to: UInt8.self))
         let pixels = UnsafeBufferPointer(start: data, count: 64 * 64)
         XCTAssertGreaterThan(Int(pixels.max() ?? 0) - Int(pixels.min() ?? 0), 30, name)
-    }
-
-    private func save(_ image: UIImage, as name: String) throws {
-        guard let dir = ProcessInfo.processInfo.environment["REWIND_PREVIEW_DIR"] else { return }
-        let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
-        try XCTUnwrap(image.pngData()).write(to: url)
     }
 
     private func lineTrip() -> Trip {
@@ -402,5 +396,27 @@ final class Rewind2026Tests: XCTestCase {
             xpEarned: 0,
             confirmation: confirmation
         )
+    }
+}
+
+extension XCTestCase {
+    /// A phone cannot write to the Mac’s preview directory. Keep its captures in the local test result.
+    @MainActor
+    func saveRewindImage(_ image: UIImage, as name: String) throws {
+        let environment = ProcessInfo.processInfo.environment
+        let attach = environment["REWIND_ATTACH_CAPTURES"] == "1"
+        let dir = environment["REWIND_PREVIEW_DIR"]
+        guard attach || dir != nil else { return }
+        let data = try XCTUnwrap(image.pngData())
+        if attach {
+            let capture = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+            capture.name = name
+            capture.lifetime = .keepAlways
+            add(capture)
+        }
+        if let dir {
+            let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
+            try data.write(to: url)
+        }
     }
 }

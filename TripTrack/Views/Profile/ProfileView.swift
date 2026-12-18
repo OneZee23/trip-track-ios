@@ -402,8 +402,8 @@ struct ProfileView: View {
 
                         if WinterSeason.showsRewind2026Banner(), agg != nil {
                             Rewind2026BannerCard(totals: rewindTotals) { showRewind2026 = true }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 12)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 12)
                         }
 
                         profileSections(c)
@@ -740,7 +740,7 @@ struct ProfileView: View {
 #endif
         .fullScreenCover(isPresented: $showRewind2026) {
             Rewind2026View(tripManager: mapVM.tripManager, vehicles: settings.vehicles, displayName: auth.userName)
-            .environmentObject(lang)
+                .environmentObject(lang)
         }
         .sheet(isPresented: $showNameEditor) {
             NameEditorSheet(

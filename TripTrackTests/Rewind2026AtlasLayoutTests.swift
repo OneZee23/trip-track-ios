@@ -1,4 +1,4 @@
-#if DEBUG && targetEnvironment(simulator)
+#if DEBUG
     import MapKit
     import SwiftUI
     import XCTest
@@ -25,7 +25,7 @@
 
         /// The October load fixture keeps counts and distances only. Coordinates here are artificial.
         private func largeLibrary() -> [Trip] {
-            DebugForeignTripFixture.realShape.enumerated().map { i, item in
+            DebugAtlasLoadProfile.realShape.enumerated().map { i, item in
                 let a = Double(i)
                 let lat = 50 + (a * 3.7).truncatingRemainder(dividingBy: 10)
                 let lon = 48 + (a * 19).truncatingRemainder(dividingBy: 82)
@@ -82,14 +82,8 @@
                 homeZone: nil, defaultEdgeMetres: 0)
         }
 
-        private func write(_ image: UIImage, name: String) throws {
-            guard let dir = ProcessInfo.processInfo.environment["REWIND_PREVIEW_DIR"] else { return }
-            let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
-            try XCTUnwrap(image.pngData()).write(to: url)
-        }
-
         /// Present the real SwiftUI layout, including the sheet's own safe area, at the
-        /// current simulator's native size. No user library or production session is needed.
+        /// device's native size. No user library or production session is needed.
         func testNationwideAtlasAndPosterInDeviceWindow() async throws {
             await RegionAtlas.shared.loadIfNeeded()
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
@@ -121,14 +115,17 @@
                 }
                 XCTAssertEqual(image.size, size)
                 print("REWIND window \(label) \(size) insets \(window.safeAreaInsets)")
-                try write(image, name: "native-\(Int(size.width))-\(label)")
+                try saveRewindImage(image, as: "native-\(Int(size.width))-\(label)")
             }
 
-            for (label, summary) in [
-                ("country", library), ("west-east", build(crossCountry())), ("city", build(downtown())),
+            for (label, summary, slide) in [
+                ("country", library, Rewind2026Stories.Slide.atlas),
+                ("west-east", build(crossCountry()), .atlas), ("city", build(downtown()), .atlas),
+                ("cover", library, .cover), ("numbers", library, .numbers),
+                ("plans", library, .plans), ("thanks", library, .thanks),
             ] {
                 controller.rootView = AnyView(
-                    Rewind2026Stories(summary: summary, start: .atlas)
+                    Rewind2026Stories(summary: summary, start: slide).id(label)
                         .environmentObject(lang).environment(\.rewindStaticFrame, true)
                         .environment(\.distanceUnit, .km).environment(\.locale, LanguageManager.Language.ru.locale))
                 try await capture(label)
@@ -136,14 +133,22 @@
             controller.rootView = AnyView(
                 Rewind2026Stories(summary: library, start: .atlas)
                     .environmentObject(lang).environment(\.rewindStaticFrame, true))
-            let sheet = UIHostingController(
-                rootView: Rewind2026ShareSlide(summary: library)
-                    .environmentObject(lang).environment(\.distanceUnit, .km)
-                    .environment(\.locale, LanguageManager.Language.ru.locale))
-            sheet.modalPresentationStyle = .pageSheet
-            controller.present(sheet, animated: false)
-            try await capture("studio")
-            XCTAssertNotNil(sheet.presentingViewController)
+            for (label, format, edition) in [
+                ("studio", RewindPosterFormat.story9x16, RewindPosterEdition.nightNavy),
+                ("studio-portrait", .post4x5, .nightNavy), ("studio-square", .square1x1, .warmPaper),
+            ] {
+                let sheet = UIHostingController(
+                    rootView: Rewind2026ShareSlide(summary: library, format: format, edition: edition)
+                        .environmentObject(lang).environment(\.distanceUnit, .km)
+                        .environment(\.locale, LanguageManager.Language.ru.locale))
+                sheet.modalPresentationStyle = .pageSheet
+                controller.present(sheet, animated: false)
+                try await capture(label)
+                XCTAssertNotNil(sheet.presentingViewController)
+                await withCheckedContinuation { finished in
+                    sheet.dismiss(animated: false) { finished.resume() }
+                }
+            }
         }
 
         func testWideCityShortAndNoTrackLayouts() async throws {
@@ -192,7 +197,7 @@
                     renderer.scale = 2
                     let frame = try XCTUnwrap(renderer.uiImage)
                     XCTAssertEqual(frame.size, CGSize(width: w, height: h))
-                    try write(frame, name: "\(name)-\(device)")
+                    try saveRewindImage(frame, as: "\(name)-\(device)")
                 }
                 if !trips.isEmpty {
                     for format in RewindPosterFormat.allCases {
@@ -204,7 +209,7 @@
                         let image = try XCTUnwrap(renderer.uiImage)
                         XCTAssertEqual(image.cgImage?.width, 1080)
                         XCTAssertEqual(image.cgImage?.height, Int(format.renderSize.height * 3))
-                        try write(image, name: "\(name)-\(format.rawValue)")
+                        try saveRewindImage(image, as: "\(name)-\(format.rawValue)")
                     }
                 }
                 print("REWIND sample \(name) build-ms \(Int(elapsed*1000)) runs \(summary.routes.count)")

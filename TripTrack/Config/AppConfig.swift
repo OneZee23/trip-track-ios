@@ -2,8 +2,8 @@ import Foundation
 
 enum AppConfig {
     static var apiBaseURL: URL {
-        #if DEBUG && targetEnvironment(simulator)
-        // UI captures must never use a developer's real session or backend.
+        #if DEBUG
+        // Test captures on devices and simulators must never use the developer's backend.
         // Point app API traffic at a closed local port so it fails locally.
         if ProcessInfo.processInfo.arguments.contains("-ui-testing")
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
