@@ -118,7 +118,7 @@ struct ProfileGarageSection: View {
             .padding(.bottom, 8)
 
             Group {
-                if settings.vehicles.isEmpty {
+                if settings.recordableVehicles.isEmpty {
                     garageEmptyCard(c, l)
                 } else {
                     garageVehiclesCard(c, l)

@@ -186,6 +186,8 @@ protocol TripRepository {
     /// с TTL. Раньше жил приватно в `TripManager` (`lookupGeocodeCache`);
     /// перенесён сюда, чтобы экран места мог спросить его без `TripManager`.
     func cachedGeocode(for coordinate: CLLocationCoordinate2D) -> GeocodeCacheResult?
+    func fetchTripsForMapAsync() async -> [Trip]
+    func fetchTripDetailsAsync(ids: [UUID]) async -> [UUID: Trip]
 }
 
 extension TripRepository {
@@ -194,6 +196,20 @@ extension TripRepository {
     func cachedLocality(for coordinate: CLLocationCoordinate2D) -> String? {
         guard let name = cachedGeocode(for: coordinate)?.locality, !name.isEmpty else { return nil }
         return name
+    }
+
+    func fetchTripsForMapAsync() async -> [Trip] {
+        fetchTripsForMap()
+    }
+
+    func fetchTripDetailsAsync(ids: [UUID]) async -> [UUID: Trip] {
+        var result: [UUID: Trip] = [:]
+        for id in ids {
+            if let trip = await fetchTripDetailAsync(id: id) {
+                result[id] = trip
+            }
+        }
+        return result
     }
 }
 
@@ -400,6 +416,47 @@ final class CoreDataTripRepository: TripRepository {
                 }
                 cont.resume(returning: self.tripFromEntity(entity))
             }
+        }
+    }
+
+    func fetchTripsForMapAsync() async -> [Trip] {
+        let bgContext = persistenceController.container.newBackgroundContext()
+        return await bgContext.perform {
+            let request: NSFetchRequest<TripEntity> = TripEntity.fetchRequest()
+            request.predicate = self.completedTripPredicate
+            request.sortDescriptors = [NSSortDescriptor(keyPath: \TripEntity.startDate, ascending: false)]
+            request.fetchBatchSize = 40
+            guard let entities = try? bgContext.fetch(request) else { return [] }
+            return entities.compactMap {
+                self.tripFromEntity($0, includeTrackPoints: $0.previewPolyline == nil)
+            }
+        }
+    }
+
+    func fetchTripDetailsAsync(ids: [UUID]) async -> [UUID: Trip] {
+        guard !ids.isEmpty else { return [:] }
+        let bgContext = persistenceController.container.newBackgroundContext()
+        return await bgContext.perform {
+            var result: [UUID: Trip] = [:]
+            result.reserveCapacity(ids.count)
+            // Chunked batch fetch on a single background context avoids N+1 contexts
+            // and bounds peak CoreData fault memory on large (600+ trip) libraries.
+            let chunkSize = 40
+            for start in stride(from: 0, to: ids.count, by: chunkSize) {
+                autoreleasepool {
+                    let chunk = Array(ids[start..<min(start + chunkSize, ids.count)])
+                    let request: NSFetchRequest<TripEntity> = TripEntity.fetchRequest()
+                    request.predicate = NSPredicate(format: "id IN %@", chunk)
+                    guard let entities = try? bgContext.fetch(request) else { return }
+                    for entity in entities {
+                        if let trip = self.tripFromEntity(entity) {
+                            result[trip.id] = trip
+                        }
+                    }
+                    bgContext.reset()
+                }
+            }
+            return result
         }
     }
 

@@ -1,10 +1,15 @@
 import MapKit
 import SwiftUI
 
+private final class TimelapseCameraBox {
+    var rect: MKMapRect?
+}
+
 struct AtlasTimelapseView: View {
     @EnvironmentObject private var lang: LanguageManager
     @Environment(\.distanceUnit) private var distanceUnit
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: AtlasTimelapseModel
     @State private var chromeVisible = true
@@ -14,18 +19,23 @@ struct AtlasTimelapseView: View {
     @State private var exportProgress: Double?
     @State private var exportTask: Task<Void, Never>?
     @State private var toast: ToastItem?
+    @State private var cameraBox = TimelapseCameraBox()
 
     private let initialCameraRect: MKMapRect?
     private let appearance: AtlasMapAppearance
+    private let captionTag: String?
+    private let endCardOverride: String?
 
     init(mapViewModel: MyMapViewModel, tripManager: TripManager,
-         focusedTripID: UUID? = nil, cameraRect: MKMapRect?,
-         appearance: AtlasMapAppearance) {
+         focusedTripID: UUID? = nil, year: Int? = nil, cameraRect: MKMapRect?,
+         appearance: AtlasMapAppearance, captionTag: String? = nil, endCardLine: String? = nil) {
         _model = StateObject(wrappedValue: AtlasTimelapseModel(
             mapViewModel: mapViewModel, tripManager: tripManager,
-            focusedTripID: focusedTripID))
+            focusedTripID: focusedTripID, year: year))
         initialCameraRect = cameraRect
         self.appearance = appearance
+        self.captionTag = captionTag
+        self.endCardOverride = endCardLine
     }
 
     var body: some View {
@@ -39,8 +49,19 @@ struct AtlasTimelapseView: View {
                 glowWindow: model.glowWindow,
                 glowGain: reduceMotion ? 0 : model.glowGain,
                 glowFloor: model.glowFloor,
-                onTap: { revealChrome() })
+                onTap: { revealChrome() },
+                onVisibleMapRectChange: { rect in
+                    if rect.width > 0, rect.height > 0 { cameraBox.rect = rect }
+                })
                 .ignoresSafeArea()
+
+            if model.isLoading {
+                ProgressView()
+                    .tint(AtlasTheme.ink)
+                    .padding(18)
+                    .atlasGlass(Circle())
+                    .accessibilityIdentifier("atlas_timelapse_loading")
+            }
 
             // Дата, пройденное и знак TripTrack видны всегда, и во время проигрывания тоже:
             // это то, что попадает в запись экрана. Пропадают только кнопки и перемотка.
@@ -67,7 +88,7 @@ struct AtlasTimelapseView: View {
                                     .font(AppType.statValue)
                                     .foregroundStyle(AtlasTheme.ink)
                                     .contentTransition(.numericText())
-                                Text(AppStrings.atlasTotalShort(lang.language).uppercased(lang.language))
+                                Text((captionTag ?? AppStrings.atlasTotalShort(lang.language)).uppercased(lang.language))
                                     .font(AppType.statCaption)
                                     .foregroundStyle(AtlasTheme.secondary)
                             }
@@ -110,6 +131,13 @@ struct AtlasTimelapseView: View {
             await model.prepare()
         }
         .onChange(of: reduceMotion) { _, value in model.setReduceMotion(value) }
+        .onChange(of: voiceOverEnabled) { _, enabled in
+            if enabled {
+                chromeTask?.cancel()
+                chromeTask = nil
+                chromeVisible = true
+            }
+        }
         .onChange(of: model.currentDate) { _, _ in updateDateLabel() }
         .onChange(of: lang.language) { _, _ in updateDateLabel() }
         .onChange(of: model.isPlaying) { _, playing in
@@ -256,8 +284,8 @@ struct AtlasTimelapseView: View {
     /// снимок карты (он из сети), потом кадры вне главного потока, потом «Поделиться».
     private func startExport() {
         guard exportTask == nil, let mesh = model.mesh, !mesh.isEmpty,
-              let camera = FogTimelineFactory.camera(viewport: initialCameraRect,
-                                                     routes: model.routeRect) else { return }
+              let camera = cameraBox.rect ?? FogTimelineFactory.camera(viewport: initialCameraRect,
+                                                                       routes: model.routeRect) else { return }
         model.pause()
         revealChrome()
         let clock = model.clock
@@ -271,9 +299,10 @@ struct AtlasTimelapseView: View {
             clock: TimelapseClock(playbackStart: clock.playbackStart, playbackEnd: clock.playbackEnd,
                                   duration: clock.duration, reduceMotion: false),
             language: lang.language,
-            unit: distanceUnit)
+            unit: distanceUnit,
+            captionTag: captionTag)
         let language = lang.language
-        let endCardLine = AppStrings.timelapseEndCard(language)
+        let endCardLine = endCardOverride ?? AppStrings.timelapseEndCard(language)
         let foreground = AtlasTimelapseExporter.ForegroundGate()
         withAnimation(.easeOut(duration: 0.2)) { exportProgress = 0 }
         exportTask = Task {
@@ -359,9 +388,13 @@ struct AtlasTimelapseView: View {
 
     private func scheduleChromeFade(after seconds: Double = 1) {
         chromeTask?.cancel()
+        guard !voiceOverEnabled else {
+            chromeVisible = true
+            return
+        }
         chromeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            guard !Task.isCancelled, model.isPlaying else { return }
+            guard !Task.isCancelled, model.isPlaying, !voiceOverEnabled else { return }
             if reduceMotion { chromeVisible = false }
             else { withAnimation(.easeOut(duration: 0.25)) { chromeVisible = false } }
         }

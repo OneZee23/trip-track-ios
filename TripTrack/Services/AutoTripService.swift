@@ -476,9 +476,9 @@ final class AutoTripService: ObservableObject {
         }
         autoLog.notice("[auto.bt_connect] device=\"\(name, privacy: .public)\" mode=\(self.settings.autoRecordMode.rawValue, privacy: .public) isRecording=\(vm.isRecording, privacy: .public)")
 
-        if let vehicleId = settings.vehicleId(forDeviceName: name) {
-            settings.selectedVehicleId = vehicleId
-            settings.saveSettings()
+        let matchedVehicleId = settings.vehicleId(forDeviceName: name)
+        if let vehicleId = matchedVehicleId {
+            settings.selectVehicle(id: vehicleId)
             autoLog.notice("[auto.bt_connect.vehicle_matched] vehicle_id=\(vehicleId.uuidString, privacy: .public)")
         }
 
@@ -503,6 +503,16 @@ final class AutoTripService: ObservableObject {
                     self.triggerTripStart(vm: vm, deviceName: name)
                 }
             } else {
+                // If motion auto-start beat Bluetooth by a couple seconds, the
+                // active trip was stamped with the previous car. Restamp it to
+                // the car whose stereo actually connected (unless passenger mode).
+                if let vehicleId = matchedVehicleId,
+                   let activeTrip = vm.tripManager.activeTrip,
+                   !activeTrip.isTransfer,
+                   activeTrip.vehicleId != vehicleId {
+                    vm.tripManager.restampActiveTripVehicle(vehicleId)
+                    autoLog.notice("[auto.bt_connect.vehicle_restamped] trip_id=\(activeTrip.id.uuidString, privacy: .public) vehicle_id=\(vehicleId.uuidString, privacy: .public)")
+                }
                 autoLog.notice("[auto.bt_connect.path] taken=keep_recording_cancel_stop_timer")
                 cancelAutoStopTimer()
             }

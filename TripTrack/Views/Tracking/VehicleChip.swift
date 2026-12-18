@@ -52,7 +52,7 @@ struct VehicleChip: View {
     /// enough, because «Без транспорта» is the other choice; an empty garage
     /// has no choice to make, though the chip stays tappable to reach the
     /// Garage.
-    private var canSwitch: Bool { !settings.vehicles.isEmpty }
+    private var canSwitch: Bool { !settings.recordableVehicles.isEmpty }
 
     /// «Honda Civic» → «Civic». The last word is the model, which is what
     /// people call the vehicle.

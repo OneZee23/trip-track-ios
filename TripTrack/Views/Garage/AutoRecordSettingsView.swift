@@ -237,7 +237,7 @@ struct AutoRecordSettingsView: View {
                 // Уже выбранный вариант не гаснет, даже если магнитолу
                 // отвязали: блёклая подложка читалась бы «не выбрано», а
                 // о том, что запись не начнётся, говорит подпись ниже.
-                isEnabled: !settings.savedBluetoothDevices.isEmpty
+                isEnabled: settings.hasLinkedRecordableStereo
                     || settings.autoRecordTrigger == .stereoOnly,
                 c: c
             ) {
@@ -250,7 +250,7 @@ struct AutoRecordSettingsView: View {
     }
 
     private func triggerCaption(l: LanguageManager.Language) -> String {
-        switch (settings.autoRecordTrigger, settings.savedBluetoothDevices.isEmpty) {
+        switch (settings.autoRecordTrigger, !settings.hasLinkedRecordableStereo) {
         case (.motionOrStereo, false): return AppStrings.autoRecordTriggerMotionCaption(l)
         case (.motionOrStereo, true): return AppStrings.autoRecordTriggerNeedsStereo(l)
         case (.stereoOnly, false): return AppStrings.autoRecordTriggerStereoCaption(l)

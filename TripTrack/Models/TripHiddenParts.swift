@@ -93,8 +93,8 @@ enum HiddenPartsResolver {
 
     static func photoIsHidden(capturedAt: Date?, coordinate: CLLocationCoordinate2D?,
                               resolution: HiddenPartsResolution, points: [TrackPoint], zone: Zone?) -> Bool {
-        if let capturedAt { return resolution.hiddenRanges.contains { $0.from <= capturedAt && capturedAt <= $0.to } }
         if let coordinate, let zone, PrivacyZone.hides(coordinate, centre: zone.centre, radius: zone.radius) { return true }
+        if let capturedAt, resolution.hiddenRanges.contains(where: { $0.from <= capturedAt && capturedAt <= $0.to }) { return true }
         guard let coordinate else { return false }
         // A set, not `contains(where:)` per point: that was points × visible points per photo, minutes
         // on a long trip, and it runs on every upload of a trip with photos.

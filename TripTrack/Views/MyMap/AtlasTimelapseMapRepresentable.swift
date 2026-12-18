@@ -12,6 +12,9 @@ struct AtlasTimelapseMapRepresentable: UIViewControllerRepresentable {
     /// Тап по карте возвращает кнопки. Жест SwiftUI поверх карты касаний не получает:
     /// их забирает `MKMapView`, и во время проигрывания кнопки не возвращались ничем.
     var onTap: () -> Void = {}
+    /// Текущая видимая область после сдвига/зума пользователем — чтобы экспорт
+    /// снимал именно то место, куда человек навёл карту.
+    var onVisibleMapRectChange: (MKMapRect) -> Void = { _ in }
 
     func makeUIViewController(context: Context) -> MapHostController {
         let controller = MapHostController()
@@ -29,6 +32,7 @@ struct AtlasTimelapseMapRepresentable: UIViewControllerRepresentable {
         map.delegate = context.coordinator
         context.coordinator.host = controller
         context.coordinator.onTap = onTap
+        context.coordinator.onVisibleMapRectChange = onVisibleMapRectChange
         let tap = UITapGestureRecognizer(target: context.coordinator,
                                          action: #selector(Coordinator.handleTap))
         tap.cancelsTouchesInView = false
@@ -62,6 +66,7 @@ struct AtlasTimelapseMapRepresentable: UIViewControllerRepresentable {
         }
         context.coordinator.host = controller
         context.coordinator.onTap = onTap
+        context.coordinator.onVisibleMapRectChange = onVisibleMapRectChange
         context.coordinator.pending = (mesh, cutoff, glowWindow, glowGain, glowFloor)
         context.coordinator.applyCamera(cameraRect, to: controller.map)
         context.coordinator.setMesh(mesh, on: controller)
@@ -74,6 +79,7 @@ struct AtlasTimelapseMapRepresentable: UIViewControllerRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         weak var host: MapHostController?
         var onTap: () -> Void = {}
+        var onVisibleMapRectChange: (MKMapRect) -> Void = { _ in }
         private var didApplyCamera = false
         var installedMeshSignature: [ObjectIdentifier]?
         /// Последние меш и порог от SwiftUI: вуаль может сесть позже, чем они пришли.
@@ -96,6 +102,7 @@ struct AtlasTimelapseMapRepresentable: UIViewControllerRepresentable {
                   map.bounds.width > 1, map.bounds.height > 1 else { return }
             map.setVisibleMapRect(rect, edgePadding: .zero, animated: false)
             didApplyCamera = true
+            onVisibleMapRectChange(map.visibleMapRect)
         }
 
         func setMesh(_ mesh: FogTimedMesh?, on controller: MapHostController) {
@@ -119,10 +126,16 @@ struct AtlasTimelapseMapRepresentable: UIViewControllerRepresentable {
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             host?.fogMetal.followCamera()
+            if didApplyCamera {
+                onVisibleMapRectChange(mapView.visibleMapRect)
+            }
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             host?.fogMetal.extendTracking()
+            if didApplyCamera {
+                onVisibleMapRectChange(mapView.visibleMapRect)
+            }
         }
     }
 }

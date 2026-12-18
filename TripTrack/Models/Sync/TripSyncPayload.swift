@@ -297,11 +297,18 @@ extension TripSyncPayload {
         self.recordingBreaks = trip.recordingBreaks
         self.photos = (entity.photos?.array as? [TripPhotoEntity])?.compactMap { pe in
             guard let pid = pe.id, let fn = pe.filename, let ts = pe.timestamp else { return nil }
-            if hasLoadedTrack && HiddenPartsResolver.photoIsHidden(
-                capturedAt: pe.capturedAt,
-                coordinate: pe.exifLatitude.flatMap { latitude in
-                    pe.exifLongitude.map { CLLocationCoordinate2D(latitude: latitude.doubleValue, longitude: $0.doubleValue) }
-                }, resolution: mask, points: trip.trackPoints, zone: zone) { return nil }
+            let coordinate = pe.exifLatitude.flatMap { latitude in
+                pe.exifLongitude.map { CLLocationCoordinate2D(latitude: latitude.doubleValue, longitude: $0.doubleValue) }
+            }
+            if hasLoadedTrack {
+                if HiddenPartsResolver.photoIsHidden(
+                    capturedAt: pe.capturedAt,
+                    coordinate: coordinate,
+                    resolution: mask, points: trip.trackPoints, zone: zone) { return nil }
+            } else if let coordinate, let zone,
+                      PrivacyZone.hides(coordinate, centre: zone.centre, radius: zone.radius) {
+                return nil
+            }
             return TripPhotoMetadataPayload(
                 id: pid, filename: fn, caption: pe.caption,
                 timestamp: ts, sortOrder: Int(pe.sortOrder),

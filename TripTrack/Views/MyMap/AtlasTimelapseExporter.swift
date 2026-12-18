@@ -34,6 +34,7 @@ enum AtlasTimelapseExporter {
         let clock: TimelapseClock
         let language: LanguageManager.Language
         let unit: DistanceUnit
+        var captionTag: String? = nil
     }
 
     enum Failure: Error { case writer }
@@ -164,7 +165,7 @@ enum AtlasTimelapseExporter {
         dateFormatter.locale = job.language.locale
         dateFormatter.dateStyle = .medium
         dateFormatter.timeStyle = .none
-        let totalWord = AppStrings.atlasTotalShort(job.language).uppercased(job.language)
+        let totalWord = (job.captionTag ?? AppStrings.atlasTotalShort(job.language)).uppercased(job.language)
         let icon = appIcon()
         // Карта раскладывается в байты один раз: на каждом кадре туман смешивается с ней
         // vImage прямо в буфер кодировщика, без второй картинки во весь кадр.

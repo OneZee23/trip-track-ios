@@ -664,7 +664,7 @@ final class MyMapViewModel: ObservableObject {
         isPreparingFilmingLayer = false
     }
 
-    func publicPreviewTrips(tripManager: TripManager, only tripId: UUID? = nil) async -> [Trip] {
+    func publicPreviewTrips(tripManager: TripManager, only tripId: UUID? = nil, year: Int? = nil) async -> [Trip] {
         let candidates: [Trip]
         var freshDetail: Trip?
         if let tripId {
@@ -674,22 +674,31 @@ final class MyMapViewModel: ObservableObject {
             guard let detail = await tripManager.tripDetailAsync(id: tripId) else { return [] }
             freshDetail = detail
             candidates = [detail]
+        } else if cachedTrips.isEmpty {
+            candidates = await tripManager.fetchTripsForMapAsync()
         } else {
-            candidates = cachedTrips.isEmpty ? tripManager.fetchTripsForMap() : cachedTrips
+            candidates = cachedTrips
         }
 
-        let sourceTrips = candidates.filter { !$0.isDraft && $0.endDate != nil }
+        let calendar = Calendar.current
+        let sourceTrips = candidates.filter { trip in
+            guard !trip.isDraft && trip.endDate != nil else { return false }
+            if let year, calendar.component(.year, from: trip.startDate) != year { return false }
+            return true
+        }
         let defaultEdge = PrivacySettings.load().edgeMetres ?? 0
         let homeZone = HomeSettings.load().activeZone
         var detailsById: [UUID: Trip] = [:]
         if let freshDetail { detailsById[freshDetail.id] = freshDetail }
-        for trip in sourceTrips where detailsById[trip.id] == nil && (
-            hiddenPartsChangedIds.contains(trip.id)
+        let neededIds = sourceTrips.compactMap { trip -> UUID? in
+            guard detailsById[trip.id] == nil else { return nil }
+            let needs = hiddenPartsChangedIds.contains(trip.id)
                 || AtlasPublicPreviewMask.needsDetails(trip, defaultEdge: defaultEdge, homeZone: homeZone)
-        ) {
-            if let detail = await tripManager.tripDetailAsync(id: trip.id) {
-                detailsById[trip.id] = detail
-            }
+            return needs ? trip.id : nil
+        }
+        if !neededIds.isEmpty {
+            let fetched = await tripManager.fetchTripDetailsAsync(ids: neededIds)
+            for (id, detail) in fetched { detailsById[id] = detail }
         }
         // Поездка с изменённым скрытым, подробности которой не прочитались, не
         // показывается: её сводка несёт прежние скрытые участки.

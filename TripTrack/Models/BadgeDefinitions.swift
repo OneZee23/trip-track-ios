@@ -260,7 +260,7 @@ extension Badge {
     /// попадать в эту компанию.
     static let externallyUnlockedIds: Set<String> = [
         "riddle_first", "riddle_10", "milestone_border", "milestone_2000",
-        "secret_komsomolsky"
+        "secret_komsomolsky", "veteran_2026"
     ]
 
     // MARK: - Special (Hidden)

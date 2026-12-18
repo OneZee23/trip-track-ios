@@ -586,13 +586,24 @@ final class SettingsManager: ObservableObject {
     /// машине, что активна сейчас, и переназначить её задним числом можно
     /// бесплатно.
     func vehicleId(forDeviceName name: String) -> UUID? {
-        guard let id = savedBluetoothDevices.first(where: { $0.name == name })?.vehicleId,
-              recordableVehicles.contains(where: { $0.id == id }) else { return nil }
-        return id
+        let recordableIds = Set(recordableVehicles.map(\.id))
+        return savedBluetoothDevices.first {
+            $0.name == name && $0.vehicleId.map(recordableIds.contains) == true
+        }?.vehicleId
+    }
+
+    var hasLinkedRecordableStereo: Bool {
+        let recordableIds = Set(recordableVehicles.map(\.id))
+        return savedBluetoothDevices.contains {
+            $0.vehicleId.map(recordableIds.contains) == true
+        }
     }
 
     func addBluetoothDevice(_ device: SavedBluetoothDevice) {
-        guard !savedBluetoothDevices.contains(where: { $0.uuid == device.uuid }) else { return }
+        if let index = savedBluetoothDevices.firstIndex(where: { $0.uuid == device.uuid }) {
+            savedBluetoothDevices[index] = device
+            return
+        }
         savedBluetoothDevices.append(device)
     }
 
@@ -1196,8 +1207,11 @@ final class SettingsManager: ObservableObject {
         // присваивание меняло только @Published. Из-за этого следующая после
         // продажи поездка уходила ровно на проданную машину — то самое, ради
         // чего эти три строки и были написаны.
-        if soldAt != nil, selectedVehicleId == id {
-            selectVehicle(id: recordableVehicles.first?.id)
+        if soldAt != nil {
+            removeBluetoothDevice(forVehicle: id)
+            if selectedVehicleId == id {
+                selectVehicle(id: recordableVehicles.first?.id)
+            }
         }
         Task { @MainActor in
             SyncEnqueuer.enqueue(SyncOperation(entityType: .vehicle, entityId: id, action: .upload))

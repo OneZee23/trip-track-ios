@@ -12,6 +12,7 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     @Published private(set) var openedKm: Double = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isPrepared = false
+    @Published private(set) var isLoading = false
     @Published private(set) var showsWholeAtlas = false
     @Published private(set) var routeRect: MKMapRect?
     /// Вспышка законченного рисунка: 0 — её нет, иначе сила прямо сейчас. Живёт
@@ -25,8 +26,10 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     private let mapViewModel: MyMapViewModel?
     private let tripManager: TripManager?
     private let focusedTripID: UUID?
+    private let year: Int?
     private let initialTimelineTrips: [FogTimelineTrip]?
     private var allTrips: [FogTimelineTrip] = []
+    private var hasLoadedWholeAtlas = false
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
     private var elapsed: TimeInterval = 0
@@ -35,10 +38,11 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     private var meshGeneration = 0
     private var isClosed = false
 
-    init(mapViewModel: MyMapViewModel, tripManager: TripManager, focusedTripID: UUID? = nil) {
+    init(mapViewModel: MyMapViewModel, tripManager: TripManager, focusedTripID: UUID? = nil, year: Int? = nil) {
         self.mapViewModel = mapViewModel
         self.tripManager = tripManager
         self.focusedTripID = focusedTripID
+        self.year = year
         self.initialTimelineTrips = nil
         super.init()
     }
@@ -47,23 +51,33 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
         self.mapViewModel = nil
         self.tripManager = nil
         self.focusedTripID = focusedTripID
+        self.year = nil
         self.initialTimelineTrips = timelineTrips
+        self.hasLoadedWholeAtlas = true
         super.init()
     }
 
     func prepare() async {
+        isLoading = true
+        defer { isLoading = false }
         var trips: [FogTimelineTrip]
         if let initialTimelineTrips {
             trips = initialTimelineTrips
+            hasLoadedWholeAtlas = true
         } else if let mapViewModel, let tripManager {
-            var publicTrips = await mapViewModel.publicPreviewTrips(tripManager: tripManager)
+            let publicTrips: [Trip]
             if let focusedTripID {
-                // Одна поездка — всегда свежей копией из базы: в общем списке она
-                // могла прийти сводкой из кэша «Атласа» со старыми скрытыми участками.
-                publicTrips.removeAll { $0.id == focusedTripID }
-                publicTrips += await mapViewModel.publicPreviewTrips(tripManager: tripManager, only: focusedTripID)
+                // Одна поездка — грузим только её свежую копию; весь атлас
+                // подгрузится лениво, если человек нажмёт «Весь атлас».
+                publicTrips = await mapViewModel.publicPreviewTrips(tripManager: tripManager, only: focusedTripID)
+                hasLoadedWholeAtlas = false
+            } else {
+                publicTrips = await mapViewModel.publicPreviewTrips(tripManager: tripManager, year: year)
+                hasLoadedWholeAtlas = true
             }
-            trips = FogTimelineFactory.makeTrips(from: publicTrips)
+            trips = await Task.detached(priority: .userInitiated) {
+                FogTimelineFactory.makeTrips(from: publicTrips)
+            }.value
         } else {
             return
         }
@@ -79,6 +93,7 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
     }
 
     func prepare(timelineTrips: [FogTimelineTrip], device: MTLDevice) async {
+        hasLoadedWholeAtlas = true
         allTrips = timelineTrips.sorted {
             if $0.startDate != $1.startDate { return $0.startDate < $1.startDate }
             return $0.id.uuidString < $1.id.uuidString
@@ -92,6 +107,22 @@ final class AtlasTimelapseModel: NSObject, ObservableObject {
         let resume = isPlaying
         pause()
         showsWholeAtlas = enabled
+        if enabled, !hasLoadedWholeAtlas, let mapViewModel, let tripManager, let focusedTripID {
+            isLoading = true
+            var publicTrips = await mapViewModel.publicPreviewTrips(tripManager: tripManager, year: year)
+            publicTrips.removeAll { $0.id == focusedTripID }
+            publicTrips += await mapViewModel.publicPreviewTrips(tripManager: tripManager, only: focusedTripID)
+            let rebuilt = await Task.detached(priority: .userInitiated) {
+                FogTimelineFactory.makeTrips(from: publicTrips)
+            }.value
+            isLoading = false
+            guard !Task.isCancelled, !isClosed else { return }
+            allTrips = rebuilt.sorted {
+                if $0.startDate != $1.startDate { return $0.startDate < $1.startDate }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            hasLoadedWholeAtlas = true
+        }
         await installMesh(for: initialTrips)
         if resume, !isClosed { play() }
     }

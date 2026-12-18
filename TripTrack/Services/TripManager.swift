@@ -240,6 +240,21 @@ final class TripManager: ObservableObject {
         )
     }
 
+    /// Restamp the currently recording trip's vehicle (e.g. when a linked
+    /// Bluetooth stereo connects seconds after motion auto-start).
+    func restampActiveTripVehicle(_ vehicleId: UUID) {
+        guard isRecording, let entity = activeTripEntity, !entity.isTransfer else { return }
+        guard entity.vehicleId != vehicleId else { return }
+        entity.vehicleId = vehicleId
+        entity.lastModifiedAt = Date()
+        activeTrip = activeTrip.map { trip in
+            var updated = trip
+            updated.vehicleId = vehicleId
+            return updated
+        }
+        persistenceController.save()
+    }
+
     @discardableResult
     func stopTrip(suggestedEndDate: Date? = nil) -> Trip? {
         let saveStartedAt = Date()
@@ -465,6 +480,14 @@ final class TripManager: ObservableObject {
 
     func tripDetailAsync(id: UUID) async -> Trip? {
         await repository.fetchTripDetailAsync(id: id)
+    }
+
+    func fetchTripsForMapAsync() async -> [Trip] {
+        await repository.fetchTripsForMapAsync()
+    }
+
+    func fetchTripDetailsAsync(ids: [UUID]) async -> [UUID: Trip] {
+        await repository.fetchTripDetailsAsync(ids: ids)
     }
 
     // MARK: - Orphan Cleanup & Recovery

@@ -1,5 +1,6 @@
 import Foundation
 import CoreData
+import CoreLocation
 
 enum BadgeManager {
     private static let unlockedKey = "unlockedBadgeIds"
@@ -53,12 +54,16 @@ enum BadgeManager {
         hours.contains { h in startHour <= endHour ? (h >= startHour && h < endHour) : (h >= startHour || h < endHour) }
     }
 
-    static func computeStats(from trips: [Trip]) -> BadgeStats {
+    static func computeStats(
+        from trips: [Trip],
+        countryCode: (CLLocationCoordinate2D) -> String? = { RegionAtlas.shared.region(containing: $0)?.countryCode }
+    ) -> BadgeStats {
         var totalDist: Double = 0
         var maxSpeed: Double = 0
         var totalDuration: Double = 0
         var longestTrip: Double = 0
         var regions = Set<String>()
+        var countries = Set<String>()
         var hasNight = false
         var hasLateNight = false
         var hasEarlyMorning = false
@@ -142,6 +147,18 @@ enum BadgeManager {
                 maxLatitude = max(maxLatitude, abs(point.latitude))
             }
 
+            // Sample up to 3 coordinates (start/mid/end) per trip for country badges
+            // so cross-border drives count both countries without per-point overhead.
+            let sampleCoords: [CLLocationCoordinate2D]
+            if !measured.isEmpty {
+                sampleCoords = Self.sampleCoordinates(measured.map(\.coordinate))
+            } else {
+                sampleCoords = Self.sampleCoordinates(trip.previewCoordinates)
+            }
+            for coord in sampleCoords {
+                if let code = countryCode(coord) { countries.insert(code) }
+            }
+
             // Sea level check: mostly at low altitude, decent distance
             if trip.rewardKm >= 20 && !measured.isEmpty {
                 let lowPoints = measured.filter { $0.altitude < 10 && $0.altitude >= 0 }
@@ -180,12 +197,18 @@ enum BadgeManager {
             hasWeekendWarrior: hasWeekendWarrior,
             hasWinterMountainTrip: hasWinterMountain,
             hasSeaLevelTrip: hasSeaLevel,
-            countriesCount: 0, // TODO: populate when country data source is available
+            countriesCount: countries.count,
             hasAfterMidnightTrip: hasAfterMidnight,
             distinctMonthsWithTrips: monthsThisYear.count,
             maxTripsOnSingleVehicle: vehicleCounts.values.max() ?? 0,
             privateTripCount: privateCount,
         )
+    }
+
+    private static func sampleCoordinates(_ coords: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+        guard !coords.isEmpty else { return [] }
+        if coords.count <= 3 { return coords }
+        return [coords[0], coords[coords.count / 2], coords[coords.count - 1]]
     }
 
     static func unlockedBadges(for stats: BadgeStats) -> [Badge] {
