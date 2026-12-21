@@ -1,171 +1,98 @@
-<p align="center">
-  <img src="docs/assets/readme/icon.png" width="96" alt="TripTrack icon">
-</p>
-
-<h1 align="center">TripTrack — Road Journal</h1>
+<h1 align="center">
+  <img src="docs/assets/readme/road-journal.svg" width="100%" alt="TripTrack for iPhone">
+</h1>
 
 <p align="center">
-  <b>Every road you drive clears the fog on your own map.</b><br>
-  A road trip diary for iPhone that records your drives and turns them into an atlas.
-</p>
-
-<p align="center">
-  <a href="https://apps.apple.com/app/apple-store/id6760650361?pt=128553974&ct=github&mt=8"><img src="https://img.shields.io/itunes/v/6760650361?label=App%20Store&logo=apple&color=0D96F6" alt="App Store version"></a>
-  <a href="https://apps.apple.com/ru/app/id6760650361"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fitunes.apple.com%2Flookup%3Fid%3D6760650361%26country%3Dru&query=%24.results%5B0%5D.averageUserRating&label=rating&suffix=%20%E2%98%85&color=F5A623" alt="App Store rating"></a>
-  <img src="https://img.shields.io/badge/iOS-17%2B-black?logo=apple" alt="iOS 17+">
-  <img src="https://img.shields.io/badge/languages-13-6E56CF" alt="13 languages">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
-  <a href="https://github.com/OneZee23/trip-track-ios/releases"><img src="https://img.shields.io/github/v/release/OneZee23/trip-track-ios?label=release" alt="Latest release"></a>
+  Your Atlas starts under a layer of fog.<br>
+  Each drive reveals the roads you took.
 </p>
 
 <p align="center">
-  <a href="https://apps.apple.com/app/apple-store/id6760650361?pt=128553974&ct=github&mt=8"><img src="docs/assets/readme/app-store-badge.svg" height="48" alt="Download on the App Store"></a>
+  <a href="https://apps.apple.com/app/apple-store/id6760650361?pt=128553974&amp;ct=github&amp;mt=8"><img src="docs/assets/readme/app-store-badge.svg" height="36" align="middle" alt="Download on the App Store"></a>
+  <a href="https://play.google.com/store/apps/details?id=com.onezee.triptrack"><img src="docs/assets/readme/google-play-badge.png" height="54" align="middle" alt="Get it on Google Play"></a>
 </p>
 
 <p align="center">
   <a href="https://trip-track.app">Website</a> ·
-  <a href="https://apps.apple.com/app/apple-store/id6760650361?pt=128553974&ct=github&mt=8">App Store</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/OneZee23/trip-track-ios/releases">Releases</a>
+  <a href="https://github.com/OneZee23/trip-track-ios/releases/latest">Release</a> ·
+  <a href="https://github.com/OneZee23/trip-track-android">Android</a> ·
+  <a href="#по-русски">Русский</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme/screens.jpg" width="860" alt="TripTrack screenshots: trip route, Atlas, photos and moments, shared journeys">
+  <img src="docs/assets/readme/route.jpg" width="23%" alt="A recorded drive from Pavlodar to Omsk with the start and finish times">
+  <img src="docs/assets/readme/atlas.jpg" width="23%" alt="The Atlas showing roads revealed through the fog">
+  <img src="docs/assets/readme/stats.jpg" width="23%" alt="Elevation, speed, time in motion and stops along the route">
+  <img src="docs/assets/readme/photos.jpg" width="23%" alt="Photos and a journal entry from the drive">
 </p>
 
-## What it does
+## Recording and replay
 
-- **Records every drive.** Swipe to start, or let it start by itself when your phone connects to the car stereo. Works in the background, from the Lock Screen and with Live Activities.
-- **Builds your Atlas.** The world starts under fog; every road you drive clears it. See exactly where you have been and how many kilometres of new roads you opened.
-- **Remembers places.** Pass the same spot again and the app tells you how many times you have been there and how long the drive usually takes.
-- **Keeps the story.** Photos, checkpoints, notes, speed and elevation on one trip page; multi-day trips fold into one journey.
-- **Garage.** Several vehicles with their own odometer, fuel or electric consumption and cost per trip.
-- **Private by default.** No account needed to record. A home privacy zone trims the start and end of anything you share.
+Start a recording yourself or let your iPhone do it when it detects driving or connects to your car stereo. A Live Activity shows the trip on the Lock Screen. Recording works offline without an account. Maps and cloud features need a connection.
 
-Recording, history, the Atlas, places and sync are free. Optional **TripTrack PRO** adds profile and car card styles, avatar frames, route colours and manually added trips.
+Open a trip to replay the route, check how much time you spent moving and find the photos you took along the way. If you spent several days on the road, group the drives into one journey. The Garage keeps mileage and costs separate for each vehicle.
 
-## Built with
+Zoom in on your neighbourhood in the Atlas and play back how the map filled in. The video keeps the area you chose. In [Rewind 2026](docs/releases/0.9.8/rewind-2026.md), you can turn a year of drives into a postcard.
 
-SwiftUI and UIKit · MapKit · Metal (the fog layer) · Core Location and Core Motion · Core Data · StoreKit 2 · ActivityKit and WidgetKit · Sign in with Apple · Sentry. No third-party maps, no analytics SDKs.
+Recording, trip history and the Atlas are free. Where available, TripTrack PRO adds custom styles and the option to enter a drive you missed.
 
-About 610 Swift source files and 430 test files, built with XcodeGen — setup steps are in the Russian section below («Локальная разработка»).
+## Who can see your route?
 
-## Status
+Trips start out private. You can publish a trip to your profile and followers’ feeds, then decide whether it can also appear in recommendations. A trip on your profile is visible to people who don’t follow you.
 
-**0.9.0** is live on the App Store (15 October 2026). Release history: [Releases](https://github.com/OneZee23/trip-track-ios/releases) and [CHANGELOG](CHANGELOG.md) (in Russian).
+Set a home zone or hide a stretch of road, such as the turnoff to a campsite. TripTrack removes those points from the route it syncs and keeps the original on your phone. Cloud Sync is off by default. The iPhone app uses Sign in with Apple. Google sign-in on Android creates a separate account.
 
-Made by one developer, [OneZee](https://github.com/OneZee23). Ideas and bug reports are welcome in [Issues](https://github.com/OneZee23/trip-track-ios/issues).
+> **Before sending a GPX or CSV file**, check its coordinates and timestamps. In 0.9.8, an export from your phone can include the original track, even where the public map has a gap.
 
----
+[Privacy policy](https://onezee23.github.io/trip-track-ios/privacy-policy.html) · [Report a privacy or security issue privately](SECURITY.md)
 
-# TripTrack — автодневник поездок для iPhone
+## Inside the iOS app
 
-TripTrack сохраняет поездки, маршруты, фотографии и статистику. Начните запись,
-поставьте отметку в интересном месте, а позже найдите поездку в истории или
-посмотрите пройденные дороги в личном атласе.
+The iPhone app uses SwiftUI and UIKit for the interface, Core Location and Core Motion for recording, and Core Data for local storage. The server and website are separate, private projects.
 
-[Сайт и веб-кабинет](https://trip-track.app) · [История изменений](CHANGELOG.md)
+| Start here | Code and tests |
+| --- | --- |
+| Recording a drive | [Automatic start](TripTrack/Services/AutoTripService.swift) and [recording state](TripTrack/Services/TripManager.swift) |
+| Drawing the Atlas | [MapKit and Metal](TripTrack/Views/MyMap/FogMetal) and [video export](TripTrack/Views/MyMap/AtlasTimelapseExporter.swift) |
+| Hiding locations | [Home zone](TripTrack/Models/PrivacyZone.swift), [hidden stretches](TripTrack/Models/HiddenPartsGeometry.swift) and [privacy tests](TripTrackTests/HomePrivacyTrimTests.swift) |
+| Lock Screen controls | [Live Activity](TripTrackLiveActivity) and [shared code](TripTrackShared) |
 
-## Статус
+### Build locally
 
-В App Store — **0.9.0 (88)**, выпущена 15 октября 2026.
-[История изменений](CHANGELOG.md) · [релизы на GitHub](https://github.com/OneZee23/trip-track-ios/releases)
+Use Xcode on macOS with the iOS SDK and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The app runs on iOS 17 or later.
 
-## Возможности
-
-- **Запись поездок.** Ручной запуск, фоновая запись, пауза и продолжение,
-  скорость, время, расстояние и качество GPS. Автотрекинг может сохранять
-  черновики, которые нужно подтвердить перед добавлением в историю и атлас.
-- **История и детали.** Поиск, календарь, фильтры, маршрут с цветом по скорости,
-  полноэкранная карта и воспроизведение поездки. Название, заметки, фотографии
-  и отметки помогают вспомнить, что было по дороге.
-- **Атлас и места.** Открытые дороги и регионы с датой первого въезда; виды
-  «Туман», «Ночь» и «Клетки», постер атласа, сохранённые места и история посещений.
-- **Гараж.** Несколько машин, одометр, расход и расчёт стоимости поездок.
-  Поддерживаются топливные, электрические и гибридные автомобили.
-- **Профиль.** Уровни, достижения, коллекция дорог и оформление.
-- **Обмен поездками.** Подписки, реакции, публичные профили и карточки для
-  отправки друзьям. Поездки приватны по умолчанию; публикацию выбирает владелец.
-- **Вход через Apple и облачная синхронизация.** История и данные аккаунта
-  синхронизируются между устройствами. Веб-кабинет на
-  [trip-track.app](https://trip-track.app) позволяет смотреть синхронизированные
-  поездки на карте с компьютера. Сервер и сайт находятся в отдельных проектах.
-- **Приватная зона.** Дом отмечается локально. Координаты внутри выбранной зоны
-  удаляются из отправляемых маршрутов, превью, фотографий и отметок;
-  исходная запись остаётся на устройстве.
-- **Live Activity.** Статус записи на экране блокировки и в Dynamic Island.
-  Полноценное приложение для CarPlay пока не включено в релиз.
-
-Основная запись, история, атлас и синхронизация бесплатны. В **0.8.4** добавлена
-необязательная подписка **PRO**: дополнительное оформление и ручное добавление
-поездок с построением маршрута по дорогам. Такие поездки учитываются в пробеге
-и атласе, но не дают XP и достижений. Сохранённое платное оформление возвращается
-после возобновления подписки. Разовые чаевые ничего не разблокируют.
-
-Приложение поддерживает **13 языков**: русский, English, Deutsch, Español,
-Français, Italiano, Polski, Türkçe, Bahasa Indonesia, Українська, Português,
-Қазақша и Filipino. Есть системная, светлая и тёмная темы, метрические и
-имперские единицы.
-
-**Платформа:** iPhone, iOS 17 и новее. Android-версии пока нет.
-
-## Технологии
-
-| Область | Реализация |
-|---|---|
-| Интерфейс | SwiftUI, UIKit для карт и переходов |
-| Карты и атлас | MapKit, Metal |
-| Запись | Core Location, Core Motion |
-| Локальные данные | Core Data, схема v23 |
-| Аккаунт и синхронизация | Sign in with Apple, HTTP API, локальная очередь изменений |
-| Подписка и чаевые | StoreKit 2 |
-| Виджеты записи | ActivityKit, WidgetKit, App Intents |
-| Диагностика | Sentry — внешняя зависимость через Swift Package Manager |
-| Сборка | Swift 5.9, Xcode, XcodeGen |
-
-## Локальная разработка
-
-Нужны macOS, Xcode с установленным iOS SDK и XcodeGen. Минимальная версия
-системы приложения — iOS 17.
-
-1. Установите XcodeGen, например через Homebrew: `brew install xcodegen`.
-2. Скопируйте `Local.xcconfig.example` в `Local.xcconfig` и задайте свои
-   `DEVELOPMENT_TEAM`, `PRODUCT_BUNDLE_IDENTIFIER` и адреса API. Файл с локальными
-   настройками исключён из Git; не перезаписывайте его, если он уже настроен.
-3. Выполните `xcodegen generate` и откройте `TripTrack.xcodeproj`.
-4. Выберите схему `TripTrack`, конфигурацию Debug и доступный симулятор или iPhone.
-
-`project.yml` — источник конфигурации проекта. Изменения настроек вносите туда,
-а затем повторно генерируйте проект. Для входа через Apple и синхронизации нужны
-настроенные идентификаторы Apple и доступный сервер. В Debug адрес API отделён
-от Release; пустой `SENTRY_DSN` отключает отправку диагностики.
-
-Перед работой прочитайте [CLAUDE.md](CLAUDE.md): там правила проекта, команды
-проверок и ограничения работы с пользовательскими данными. Unit-тесты находятся
-в `TripTrackTests`, UI-сценарии — в `TripTrackUITests`. Результаты конкретной
-релизной сборки фиксируются в документации кандидата, а не выводятся из номера
-версии в проекте.
-
-## Структура репозитория
-
-```text
-TripTrack/               iPhone-приложение: модели, запись, интерфейс, синхронизация
-TripTrackShared/         общие модели и действия приложения и расширения
-TripTrackLiveActivity/   Live Activity и Dynamic Island
-TripTrackTests/          unit-тесты
-TripTrackUITests/        UI-сценарии и проверки карт
-Tools/                  инструменты разработки и подготовки ресурсов
-docs/                   архитектура, тексты стора и документы релизов
-project.yml             конфигурация XcodeGen
+```sh
+brew install xcodegen
+test -f Local.xcconfig || cp Local.xcconfig.example Local.xcconfig
 ```
 
-- [План и проверки 0.9.0](docs/releases/0.9.0/plan.md) — состав последнего
-  релиза и выполненные проверки.
-- [Чек-лист релиза](docs/releases/0.8.4/checklist.md) — подготовка и выпуск.
-- [Навигация по документации](docs/README.md) — расположение материалов.
-- [CHANGELOG](CHANGELOG.md) — история изменений; старые разделы описывают
-  соответствующие версии, а не текущее состояние приложения.
+Set your development team and API endpoint in `Local.xcconfig`. Leave `SENTRY_DSN` empty to disable crash reporting. For a device build, set your own Debug bundle IDs for the app and Live Activity in [project.yml](project.yml). The extension ID must start with the app ID followed by a dot.
 
-## Лицензия
+```sh
+xcodegen generate
+open TripTrack.xcodeproj
+```
 
-[MIT](LICENSE), © 2026 OneZee.
+Choose the **TripTrack** scheme and a Debug destination. Use **Product → Test** for the [unit tests](TripTrackTests) and [UI tests](TripTrackUITests). Regenerate the project after changing `project.yml`. Sign in with Apple and sync require your own configuration and a compatible server.
+
+[Contributing](CONTRIBUTING.md) · [Report a bug](https://github.com/OneZee23/trip-track-ios/issues/new/choose) · [Project notes](CLAUDE.md) · [MIT license](LICENSE)
+
+## По-русски
+
+TripTrack записывает поездки на iPhone с iOS 17 и новее. В Атласе над пройденными дорогами рассеивается туман. Приблизьте свой район и нажмите «Как открывалась карта», чтобы посмотреть, как он менялся с каждой поездкой. Видео можно сохранить в том же масштабе. В разделе «Я» из карты за год можно сделать открытку с [итогами 2026 года](docs/releases/0.9.8/rewind-2026.md).
+
+Начните запись вручную или настройте автозапуск по движению либо при подключении к магнитоле. Для записи не нужны интернет и аккаунт. В истории можно посмотреть маршрут, сравнить время в движении и на остановках, добавить фотографии и объединить поездки за несколько дней в одно путешествие.
+
+Запись, история и Атлас бесплатны. Подписка PRO добавляет оформление и возможность вручную внести пропущенную поездку. Доступность подписки зависит от региона App Store.
+
+По умолчанию поездку видите только вы. Если выбрать «Профиль и подписки», её сможет открыть любой посетитель профиля. В «Интересное» попадают только поездки, для которых вы разрешили рекомендации.
+
+Домашняя зона и скрытые участки вырезаются из маршрута перед синхронизацией. На телефоне остаётся исходная запись. **В версии 0.9.8 в GPX и CSV могут попасть и скрытые точки.** Перед отправкой файла проверьте координаты и время.
+
+Синхронизация изначально выключена. На iPhone вход через Apple, на Android через Google. Это разные аккаунты, поездки между ними не переносятся.
+
+### Локальная разработка
+
+Для сборки нужны macOS, Xcode и XcodeGen. [Команды сборки](#build-locally) создают локальную конфигурацию, если её ещё нет. Укажите свою команду разработчика и адрес API в `Local.xcconfig`. Для установки на iPhone задайте свои идентификаторы приложения и расширения Live Activity в настройках Debug в [project.yml](project.yml). После изменений снова выполните `xcodegen generate`.
+
+[История изменений](CHANGELOG.md) · [Политика конфиденциальности](https://onezee23.github.io/trip-track-ios/privacy-policy-ru.html) · [Документация](docs/README.md)
